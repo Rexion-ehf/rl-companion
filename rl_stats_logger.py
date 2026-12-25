@@ -14,6 +14,7 @@ import rl_config
 import rl_enrich
 import rl_kiosk_data
 import rl_replay_watcher
+import rl_playstyle
 
 HOST = rl_config.STATS_HOST
 PORT = rl_config.STATS_PORT
@@ -360,6 +361,7 @@ class Logger:
             m.ended = True
             m.summary("MatchEnded")
             self.match = None
+            threading.Thread(target=recompute_playstyle, args=("match_ended",), daemon=True).start()
         elif ev == "MatchDestroyed":
             if self.match is not None and not m.ended:
                 self.close_match("left match (MatchDestroyed)")
@@ -371,6 +373,41 @@ ME_IDS = rl_config.ME_IDS
 ME_DISPLAY = rl_config.ME_DISPLAY
 ENRICHER = None
 REPLAY_WATCHER = None
+PLAYSTYLE_LOCK = threading.Lock()
+PLAYSTYLE_CACHE = None
+
+def recompute_playstyle(reason=""):
+    global PLAYSTYLE_CACHE
+    try:
+        with PLAYSTYLE_LOCK:
+            res = rl_playstyle.write_playstyle_json(
+                OUT,
+                player_names=ME_NAMES,
+                player_ids=ME_IDS,
+                player_display=ME_DISPLAY,
+            )
+            PLAYSTYLE_CACHE = res
+        if reason:
+            log(f"playstyle updated ({reason}): hash={res['input_hash'][:12]} replays={res['sample']['replays']}")
+        return res
+    except Exception as e:
+        log(f"playstyle update error ({reason}): {e!r}")
+        return PLAYSTYLE_CACHE
+
+def get_playstyle():
+    global PLAYSTYLE_CACHE
+    with PLAYSTYLE_LOCK:
+        if PLAYSTYLE_CACHE is not None:
+            return PLAYSTYLE_CACHE
+    path = os.path.join(OUT, "playstyle.json")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        with PLAYSTYLE_LOCK:
+            PLAYSTYLE_CACHE = data
+        return data
+    except (OSError, json.JSONDecodeError):
+        return recompute_playstyle("on_demand")
 ENRICH_LOCK = threading.Lock()
 MATCHES = {}   # match base path -> Match (for late lookup results)
 
@@ -823,6 +860,19 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-cache")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers(); self.wfile.write(body)
+        elif path in ("/playstyle", "/playstyle/"):
+            data = get_playstyle()
+            if data is None:
+                body = json.dumps({"error": "playstyle unavailable"}).encode()
+                code = 500
+            else:
+                body = json.dumps(data, ensure_ascii=False).encode()
+                code = 200
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers(); self.wfile.write(body)
         elif path == "/events":
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
@@ -878,10 +928,12 @@ def run():
     def on_replay_analyzed(a):
         sc = a.get("score") or [0, 0]
         sub = f"{a.get('arena_name') or a.get('map') or 'Match'} · {sc[0]}–{sc[1]}"
+        threading.Thread(target=recompute_playstyle, args=("replay",), daemon=True).start()
         set_toast("replay", "REPLAY ANALYZED", sub, a.get("my_team"), 3600)
         push(force=True)
     REPLAY_WATCHER = rl_replay_watcher.ReplayWatcher(OUT, on_analyzed=on_replay_analyzed, log=log)
     REPLAY_WATCHER.start()
+    threading.Thread(target=recompute_playstyle, args=("startup",), daemon=True).start()
     start_web()
     while not stop["v"]:
         try:

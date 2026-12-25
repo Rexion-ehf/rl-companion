@@ -158,3 +158,20 @@ Other open-source projects solve parts of this workflow: [rl-h2h](https://github
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+## Deterministic Playstyle Analyzer
+
+`rl_playstyle.py` computes a deterministic, rule-based playstyle report from analyzed replays (`replays/*.analysis.json`) and Stats API match logs (`*.jsonl`). No LLM, no randomness, and no wall-clock timestamps are used: the same data always produces the exact same `input_hash`, JSON, and text output.
+
+- **Recomputed automatically** on startup, after each newly analyzed replay, and after each finished match (`playstyle.json`).
+- **HTTP endpoint**: `GET /playstyle`
+- **Kiosk tab**: **Playstyle** (included in the `?rotate=N` cycle), showing strengths, weaknesses, key comparison bars vs. opponents, and the top 3 training drills with Custom Training pack codes.
+- **CLI**:
+  ```bash
+  python3 rl_playstyle.py --data ~/rl-stats
+  python3 rl_playstyle.py --data ~/rl-stats --json
+  ```
+- **Tests**:
+  ```bash
+  python3 -m unittest discover -s tests -v
+  ```
