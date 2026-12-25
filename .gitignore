@@ -1,0 +1,16 @@
+# Personal configuration
+config.json
+
+# Match logs, summaries, caches, and analyzed replays
+*.jsonl
+*.summary.txt
+logger.log
+creator_cache.json
+opponent_rank_cache.json
+replays/
+
+# Python
+__pycache__/
+*.py[cod]
+*.bak-*
+.venv/

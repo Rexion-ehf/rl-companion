@@ -1,0 +1,26 @@
+{
+  "player_names": [
+    "YourName",
+    "[CLAN] YourName"
+  ],
+  "player_ids": [
+    "Steam|76561198000000000|0"
+  ],
+  "stats_host": "127.0.0.1",
+  "stats_port": 49123,
+  "data_dir": "~/rl-stats",
+  "web_bind": "0.0.0.0",
+  "web_port": 8095,
+  "web_allow": [
+    "127.0.0.0/8",
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "100.64.0.0/10"
+  ],
+  "launch_log": "~/.local/share/Steam/steamapps/compatdata/252950/pfx/drive_c/users/steamuser/Documents/My Games/Rocket League/TAGame/Logs/Launch.log",
+  "demos_dir": "~/.local/share/Steam/steamapps/compatdata/252950/pfx/drive_c/users/steamuser/Documents/My Games/Rocket League/TAGame/Demos",
+  "rrrocket_bin": "~/.local/bin/rrrocket",
+  "enable_enrichment": true,
+  "max_initial_replays": 20
+}

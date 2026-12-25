@@ -1,0 +1,15 @@
+[Unit]
+Description=Rocket League Companion (Stats API logger, replay watcher & kiosk)
+After=default.target
+
+[Service]
+WorkingDirectory=%h/rl-companion
+ExecStart=/usr/bin/python3 %h/rl-companion/rl_stats_logger.py
+Restart=always
+RestartSec=5
+# Optional: override settings via environment variables or place config.json in WorkingDirectory
+# Environment="RL_ME_NAMES=YourName,[CLAN] YourName"
+# Environment="RL_ME_IDS=Steam|76561198000000000|0"
+
+[Install]
+WantedBy=default.target

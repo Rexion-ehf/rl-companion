@@ -1,0 +1,945 @@
+#!/usr/bin/env python3
+"""Rocket League Stats API logger.
+
+Connects to the game's Stats API TCP socket (127.0.0.1:49123), reconnecting while it runs,
+and writes per-match files under ~/rl-stats/:
+  <time>_<guid>.jsonl        every event except UpdateState (plus compact state snapshots)
+  <time>_<guid>.summary.txt  human-readable match summary
+  index.jsonl                one line per finished/abandoned match
+  logger.log                 connection log
+"""
+import json, os, socket, sys, time, datetime, signal, threading
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rl_config
+import rl_enrich
+import rl_kiosk_data
+import rl_replay_watcher
+
+HOST = rl_config.STATS_HOST
+PORT = rl_config.STATS_PORT
+OUT = rl_config.DATA_DIR
+SNAPSHOT_EVERY = 5.0  # seconds between compact UpdateState snapshots
+
+TEAM = {0: "Blue", 1: "Orange"}
+
+def now():
+    return datetime.datetime.now().astimezone()
+
+def log(msg):
+    os.makedirs(OUT, exist_ok=True)
+    with open(os.path.join(OUT, "logger.log"), "a") as f:
+        f.write(f"{now():%Y-%m-%d %H:%M:%S} {msg}\n")
+
+class Decoder:
+    """Incrementally splits a TCP stream into JSON objects."""
+    def __init__(self):
+        self.buf = ""
+        self.dec = json.JSONDecoder()
+    def feed(self, chunk):
+        self.buf += chunk
+        out = []
+        while True:
+            self.buf = self.buf.lstrip()
+            if not self.buf:
+                break
+            try:
+                obj, end = self.dec.raw_decode(self.buf)
+            except json.JSONDecodeError:
+                break
+            out.append(obj)
+            self.buf = self.buf[end:]
+        return out
+
+def norm(msg):
+    data = msg.get("Data", {})
+    if isinstance(data, str):
+        try:
+            data = json.loads(data)
+        except Exception:
+            data = {"raw": data}
+    return msg.get("Event", "?"), data if isinstance(data, dict) else {"value": data}
+
+def pname(p):
+    if not p:
+        return None
+    return p.get("Name")
+
+def _is_valid_goal(d):
+    sc = d.get("Scorer") or {}
+    if not pname(sc):
+        return False
+    spd = d.get("GoalSpeed")
+    if spd is not None and float(spd) <= 0.0:
+        return False
+    return True
+
+def _goal_last_touch(d):
+    blt = d.get("BallLastTouch") or {}
+    pl = blt.get("Player") or {}
+    lt_name = pname(pl)
+    lt_team = pl.get("TeamNum")
+    sc = d.get("Scorer") or {}
+    sc_team = sc.get("TeamNum")
+    own_goal = bool(lt_name and lt_team is not None and sc_team is not None and lt_team != sc_team)
+    return lt_name, lt_team, own_goal
+
+class Match:
+    def __init__(self, guid):
+        self.guid = guid or "noguid"
+        self.start = now()
+        stamp = self.start.strftime("%Y%m%d-%H%M%S")
+        g = "".join(c for c in self.guid if c.isalnum())[:8] or "noguid"
+        self.base = os.path.join(OUT, f"{stamp}_{g}")
+        self.players = {}
+        self.teams = {}
+        self.score = {0: 0, 1: 0}
+        self.goals = []
+        self.saves = []
+        self.demos = []
+        self.ended = False
+        self.winner = None
+        self.arena = None
+        self.playlist = None
+        self.last_snapshot = 0.0
+        self.ids = {}          # player name -> PrimaryId (platform|id|0)
+        self.enrich = {}       # opponent name -> lookup result
+        self.summary_reason = None
+        try:
+            self.own_rank = rl_enrich.own_rank_at(self.start)
+        except Exception as e:
+            self.own_rank = None
+            log(f"own rank parse error: {e!r}")
+        self.write("logger", {"note": "match file opened"})
+        self._rank_from_events = False
+        if self.own_rank:
+            self.write("OwnRank", self.own_rank)
+
+    def path(self, ext):
+        return self.base + ext
+
+    def write(self, event, data, ts=None):
+        rec = {"ts": (ts or now()).isoformat(timespec="milliseconds"), "Event": event, "Data": data}
+        with open(self.path(".jsonl"), "a") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+    def see_player(self, name, team=None, **stats):
+        if not name:
+            return
+        p = self.players.setdefault(name, {"name": name, "team": None})
+        if team is not None:
+            p["team"] = team
+        for k, v in stats.items():
+            if v is not None:
+                p[k] = v
+
+    def handle_state(self, d):
+        game = d.get("Game") or {}
+        for t in game.get("Teams") or []:
+            tn = t.get("TeamNum")
+            if tn is not None:
+                self.teams[tn] = t.get("Name") or TEAM.get(tn, str(tn))
+                if "Score" in t:
+                    self.score[tn] = t["Score"]
+        self.arena = game.get("Arena", self.arena)
+        self.playlist = game.get("PlaylistId", self.playlist)
+        for p in d.get("Players") or []:
+            self.see_player(p.get("Name"), p.get("TeamNum"), score=p.get("Score"), goals=p.get("Goals"),
+                            shots=p.get("Shots"), assists=p.get("Assists"), saves=p.get("Saves"),
+                            demos=p.get("Demos"), touches=p.get("Touches"))
+        t = time.time()
+        if t - self.last_snapshot >= SNAPSHOT_EVERY:
+            self.last_snapshot = t
+            snap = {"score": {TEAM.get(k, k): v for k, v in self.score.items()},
+                    "clock": game.get("TimeSeconds"), "overtime": game.get("bOvertime"),
+                    "players": [{"name": p.get("Name"), "team": p.get("TeamNum"), "score": p.get("Score"),
+                                 "boost": p.get("Boost"), "demos": p.get("Demos")} for p in d.get("Players") or []]}
+            self.write("UpdateStateSnapshot", snap)
+
+    def summary(self, reason, write_index=True):
+        L = []
+        L.append(f"Match {self.guid}")
+        L.append(f"Started: {self.start:%Y-%m-%d %H:%M:%S}   Ended: {now():%Y-%m-%d %H:%M:%S} ({reason})")
+        if self.arena: L.append(f"Arena: {self.arena}")
+        if self.playlist is not None: L.append(f"PlaylistId: {self.playlist}")
+        r = self.own_rank
+        if r:
+            line = f"Your rank: {r['tier_name']} (tier {r['tier']})"
+            if r.get("mmr") is not None: line += f", matchmaking rating {r['mmr']:.2f}"
+            if r.get("playlist"): line += f", {r['playlist']}"
+            L.append(line)
+            ch = r.get("change")
+            if ch:
+                bits = []
+                if ch.get("tier"): bits.append(("promoted " if ch.get("promoted") else "demoted ") + ch["tier"])
+                if ch.get("mmr_delta") is not None: bits.append(f"rating {'+' if ch['mmr_delta'] >= 0 else ''}{ch['mmr_delta']:.2f} since previous queue")
+                if bits: L.append("Rank change: " + "; ".join(bits))
+        t0 = self.teams.get(0, "Blue"); t1 = self.teams.get(1, "Orange")
+        L.append(f"Final score: {t0} {self.score.get(0, 0)} - {self.score.get(1, 0)} {t1}")
+        if self.winner is not None:
+            L.append(f"Winner: {self.teams.get(self.winner, TEAM.get(self.winner, self.winner))}")
+        L.append("")
+        L.append("Players:")
+        for p in sorted(self.players.values(), key=lambda x: (x.get("team") if x.get("team") is not None else 9, x["name"])):
+            tn = p.get("team")
+            team = self.teams.get(tn, TEAM.get(tn, "?")) if tn is not None else "?"
+            L.append(f"  {p['name']:<24} {team:<7} score={p.get('score','?')} goals={p.get('goals','?')} "
+                     f"assists={p.get('assists','?')} saves={p.get('saves','?')} shots={p.get('shots','?')} demos={p.get('demos','?')}")
+            pid = self.ids.get(p["name"])
+            if pid: L[-1] += f"  [{pid}]"
+            e = self.enrich.get(p["name"])
+            if e:
+                rk = e.get("rank") or {}
+                cr = e.get("creator") or {}
+                rtxt = rk.get("rank") if rk.get("status") == "ok" else "unknown"
+                if rk.get("status") == "ok" and rk.get("mmr") is not None: rtxt += f" (MMR {rk['mmr']})"
+                extra = f"      opponent rank: {rtxt}"
+                if rk.get("status") != "ok" and rk.get("note"): extra += f" ({rk['note']})"
+                if cr.get("flag"): extra += "  ** CREATOR/STREAMER: " + "; ".join(cr.get("evidence") or []) + " **"
+                else: extra += "  creator flag: no"
+                L.append(extra)
+            elif not is_me(p["name"], pid) and p["name"] not in self.enrich and ENRICHER is not None:
+                L.append("      opponent rank: pending  creator flag: pending")
+        L.append("")
+        L.append("Goals:")
+        for g in self.goals:
+            s = f"  {g['time']}  {g['scorer']} ({g['team']})"
+            if g.get("assister"): s += f", assist {g['assister']}"
+            if g.get("speed") is not None: s += f"  [ball speed {g['speed']:.1f}]" if isinstance(g['speed'], (int, float)) else f"  [ball speed {g['speed']}]"
+            if g.get("own_goal"): s += f"  [own goal / deflection by {g.get('last_touch')}]"
+            elif g.get("last_touch") and g.get("last_touch") != g.get("scorer"): s += f"  [last touch {g.get('last_touch')}]"
+            L.append(s)
+        if not self.goals: L.append("  (none recorded)")
+        L.append("Saves:")
+        for s in self.saves: L.append(f"  {s['time']}  {s['player']}")
+        if not self.saves: L.append("  (none recorded)")
+        L.append("Demolitions:")
+        for d in self.demos: L.append(f"  {d['time']}  {d['attacker']} demolished {d['victim']}")
+        if not self.demos: L.append("  (none recorded)")
+        with open(self.path(".summary.txt"), "w") as f:
+            f.write("\n".join(L) + "\n")
+        self.summary_reason = reason
+        for n in list(self.players):
+            if n not in self.enrich:
+                request_enrich(self, n, self.ids.get(n))
+        rec = {"start": self.start.isoformat(timespec="seconds"), "guid": self.guid,
+               "reason": reason, "score": {self.teams.get(k, TEAM.get(k)): v for k, v in self.score.items()},
+               "players": sorted(self.players), "file": os.path.basename(self.path(".jsonl"))}
+        if self.own_rank:
+            rec["own_rank"] = {k: self.own_rank.get(k) for k in ("tier", "tier_name", "mmr", "playlist", "change")}
+        if self.ids:
+            rec["player_ids"] = dict(self.ids)
+        if self.enrich:
+            rec["opponents"] = {n: {"rank": (e.get("rank") or {}).get("rank") if (e.get("rank") or {}).get("status") == "ok" else "unknown",
+                                    "creator": bool((e.get("creator") or {}).get("flag")),
+                                    "creator_evidence": (e.get("creator") or {}).get("evidence") or []}
+                                for n, e in self.enrich.items()}
+        if write_index:
+            with open(os.path.join(OUT, "index.jsonl"), "a") as f:
+                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+    def rewrite_summary(self):
+        """Called when a background lookup finishes after the summary was written."""
+        if self.summary_reason is None:
+            return
+        self.summary(self.summary_reason, write_index=False)
+        try:
+            ip = os.path.join(OUT, "index.jsonl")
+            fname = os.path.basename(self.path(".jsonl"))
+            with open(ip) as f:
+                lines = f.readlines()
+            out = []
+            for ln in lines:
+                try:
+                    rec = json.loads(ln)
+                except ValueError:
+                    out.append(ln); continue
+                if rec.get("file") == fname and rec.get("reason") == self.summary_reason and self.enrich:
+                    rec["opponents"] = {n: {"rank": (e.get("rank") or {}).get("rank") if (e.get("rank") or {}).get("status") == "ok" else "unknown",
+                                            "creator": bool((e.get("creator") or {}).get("flag")),
+                                            "creator_evidence": (e.get("creator") or {}).get("evidence") or []}
+                                        for n, e in self.enrich.items()}
+                    ln = json.dumps(rec, ensure_ascii=False) + "\n"
+                out.append(ln)
+            tmp = ip + ".tmp"
+            with open(tmp, "w") as f:
+                f.writelines(out)
+            os.replace(tmp, ip)
+        except OSError:
+            pass
+
+class Logger:
+    def __init__(self):
+        self.match = None
+
+    def close_match(self, reason):
+        if self.match and not self.match.ended:
+            self.match.ended = True
+            self.match.summary(reason)
+        self.match = None
+
+    def ensure(self, guid):
+        if self.match is None or (guid and self.match.guid not in (guid, "noguid")):
+            if self.match is not None:
+                self.close_match("new match started")
+            self.match = Match(guid)
+        elif guid and self.match.guid == "noguid":
+            self.match.guid = guid
+        return self.match
+
+    def handle(self, msg):
+        ev, d = norm(msg)
+        try:
+            if ev == "UpdateState":
+                live_update_state(d)
+            else:
+                live_event(ev, d)
+        except Exception as e:
+            log(f"live update error: {e!r}")
+        guid = d.get("MatchGuid")
+        ts = now()
+        tstr = ts.strftime("%H:%M:%S")
+        if ev == "MatchCreated":
+            if self.match is not None:
+                self.close_match("new match created")
+            self.match = Match(guid)
+        if self.match is None and ev in ("MatchDestroyed", "PodiumStart", "MatchEnded"):
+            return  # trailing events after the match was already closed
+        if ev == "UpdateStateSnapshot" and REPLAY:
+            # Stored files keep compact snapshots instead of full UpdateState; rebuild score/stats from them on replay.
+            m = self.ensure(guid)
+            for k, v in (d.get("score") or {}).items():
+                for tn in (0, 1):
+                    if k == TEAM[tn] or k == m.teams.get(tn):
+                        m.score[tn] = v
+            for p in d.get("players") or []:
+                m.see_player(p.get("name"), p.get("team"), score=p.get("score"), demos=p.get("demos"))
+            return
+        m = self.ensure(guid)
+        # Stored events carry their original timestamp; use it so replays get the rank of that time.
+        if not m._rank_from_events and isinstance(msg, dict) and msg.get("ts"):
+            try:
+                t0 = datetime.datetime.fromisoformat(msg["ts"])
+                m._rank_from_events = True
+                if abs((t0 - m.start).total_seconds()) > 120:
+                    m.start = t0
+                    m.own_rank = rl_enrich.own_rank_at(t0)
+                    set_live_rank(m)
+            except Exception:
+                pass
+        if LIVE.get("own_rank") is not m.own_rank:
+            set_live_rank(m)
+        if ev == "UpdateState":
+            m.handle_state(d)
+            for p in d.get("Players") or []:
+                if p.get("Name") and p.get("Name") not in m.enrich:
+                    request_enrich(m, p.get("Name"), p.get("PrimaryId"))
+            return
+        m.write(ev, d, ts)
+        if ev == "PlayerJoined":
+            m.see_player(d.get("PlayerName"))
+            if d.get("PlayerName") and d.get("PrimaryId"):
+                m.ids[d["PlayerName"]] = d["PrimaryId"]
+            request_enrich(m, d.get("PlayerName"), d.get("PrimaryId"))
+        elif ev == "GoalScored":
+            if _is_valid_goal(d):
+                sc = d.get("Scorer") or {}
+                lt_name, lt_team, own_goal = _goal_last_touch(d)
+                m.goals.append({"time": tstr, "scorer": pname(sc), "team": TEAM.get(sc.get("TeamNum"), sc.get("TeamNum")),
+                                "assister": pname(d.get("Assister")), "speed": d.get("GoalSpeed"),
+                                "last_touch": lt_name, "last_touch_team": lt_team, "own_goal": own_goal})
+                m.see_player(pname(sc), sc.get("TeamNum"))
+        elif ev == "StatfeedEvent":
+            name = (d.get("EventName") or "")
+            main = pname(d.get("MainTarget")); sec = pname(d.get("SecondaryTarget"))
+            if name.lower().startswith("demol"):
+                m.demos.append({"time": tstr, "attacker": main, "victim": sec})
+            elif "save" in name.lower():
+                m.saves.append({"time": tstr, "player": main})
+        elif ev == "MatchEnded":
+            m.winner = d.get("WinnerTeamNum")
+            m.ended = True
+            m.summary("MatchEnded")
+            self.match = None
+        elif ev == "MatchDestroyed":
+            if self.match is not None and not m.ended:
+                self.close_match("left match (MatchDestroyed)")
+
+# ---------------------------------------------------------------- rank / creator enrichment
+REPLAY = False
+ME_NAMES = rl_config.ME_NAMES
+ME_IDS = rl_config.ME_IDS
+ME_DISPLAY = rl_config.ME_DISPLAY
+ENRICHER = None
+REPLAY_WATCHER = None
+ENRICH_LOCK = threading.Lock()
+MATCHES = {}   # match base path -> Match (for late lookup results)
+
+def is_me(name, pid=None):
+    return (name in ME_NAMES) or (pid in ME_IDS) or (name or "").startswith("***")
+
+def request_enrich(m, name, pid=None):
+    if ENRICHER is None or not name or is_me(name, pid):
+        return
+    MATCHES[m.base] = m
+    pl = None
+    if m.own_rank and m.own_rank.get("playlists"):
+        pl = m.own_rank["playlists"][0]
+    ENRICHER.submit(m.base, name, pid or m.ids.get(name), pl)
+
+def on_enrich(base, name, result):
+    m = MATCHES.get(base)
+    if m is None:
+        return
+    with ENRICH_LOCK:
+        m.enrich[name] = result
+        m.write("OpponentInfo", result)
+        if m.summary_reason is not None:
+            m.rewrite_summary()
+    with LIVE_LOCK:
+        LIVE.setdefault("opponents", {})[name] = live_opponent(result)
+    push(force=True)
+
+def live_opponent(result):
+    rk = result.get("rank") or {}
+    cr = result.get("creator") or {}
+    return {"rank": rk.get("rank") if rk.get("status") == "ok" else "unknown",
+            "mmr": rk.get("mmr") if rk.get("status") == "ok" else None,
+            "creator": bool(cr.get("flag")), "evidence": cr.get("evidence") or []}
+
+def set_live_rank(m):
+    with LIVE_LOCK:
+        LIVE["own_rank"] = m.own_rank
+        LIVE["opponents"] = {n: live_opponent(e) for n, e in m.enrich.items()}
+
+# ---------------------------------------------------------------- live scoreboard
+import threading, queue, glob, ipaddress, html
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+
+WEB_PORT = rl_config.WEB_PORT
+WEB_BIND = rl_config.WEB_BIND
+LAN_NETS = [ipaddress.ip_network(n) for n in rl_config.WEB_ALLOW]
+
+LIVE = {
+    "connected": False,
+    "in_match": False,
+    "guid": None,
+    "teams": {0: {"name": "Blue", "score": 0}, 1: {"name": "Orange", "score": 0}},
+    "clock": None, "overtime": False, "arena": None,
+    "players": [],
+    "last_event": "",
+    "last_event_ts": None,
+    "winner": None,
+    "own_rank": None,
+    "opponents": {},
+    "playlist": None,
+    "toast": None,
+}
+TOAST_SEQ = [0]
+
+def set_toast(kind, title, sub="", team=None, ms=2600):
+    TOAST_SEQ[0] += 1
+    with LIVE_LOCK:
+        LIVE["toast"] = {"seq": TOAST_SEQ[0], "kind": kind, "title": title, "sub": sub, "team": team,
+                         "ms": ms, "ts": time.time()}
+LIVE_LOCK = threading.Lock()
+SUBS = []
+SUBS_LOCK = threading.Lock()
+_last_push = [0.0]
+
+def last_summary():
+    files = sorted(glob.glob(os.path.join(OUT, "*.summary.txt")))
+    if not files:
+        return None
+    try:
+        with open(files[-1]) as f:
+            return {"file": os.path.basename(files[-1]), "text": f.read()}
+    except OSError:
+        return None
+
+def live_snapshot():
+    with LIVE_LOCK:
+        d = json.loads(json.dumps(LIVE))
+    d["me"] = {"names": sorted(ME_NAMES), "display": ME_DISPLAY}
+    d["last_summary"] = last_summary()
+    d["server_time"] = now().isoformat(timespec="seconds")
+    d["arena_name"] = rl_kiosk_data.arena_name(d.get("arena"))
+    pl = d.get("playlist")
+    if pl is None and d.get("own_rank") and d["own_rank"].get("playlists"):
+        pl = d["own_rank"]["playlists"][0]
+    d["playlist_name"] = rl_kiosk_data.playlist_name(pl)
+    d["session"] = session_cached()
+    d["h2h"] = h2h_cached()[1]
+    if REPLAY_WATCHER is not None:
+        try:
+            ridx = REPLAY_WATCHER.list_replays()
+            recs = ridx.get("replays") or []
+            d["replays_meta"] = {
+                "count": ridx.get("count", 0),
+                "latest_id": recs[0]["id"] if recs else None,
+                "latest_guid": recs[0].get("match_guid") if recs else None,
+                "latest_date": recs[0].get("date") if recs else None,
+                "guids": {r["match_guid"]: r["id"] for r in recs if r.get("match_guid")},
+                "by_start": {(r["linked_match"]["start"][:19].replace("T", " ")): r["id"] for r in recs if (r.get("linked_match") or {}).get("start")},
+            }
+        except Exception:
+            d["replays_meta"] = None
+    return d
+
+_SESSION_CACHE = {"t": 0.0, "data": None, "busy": False}
+_SESSION_LOCK = threading.Lock()
+
+def _session_refresh():
+    try:
+        data = rl_kiosk_data.session(OUT)
+        with _SESSION_LOCK:
+            _SESSION_CACHE["data"] = data
+            _SESSION_CACHE["t"] = time.time()
+    except Exception as e:
+        log(f"session compute error: {e!r}")
+    finally:
+        with _SESSION_LOCK:
+            _SESSION_CACHE["busy"] = False
+
+def session_cached(max_age=10.0):
+    """Return cached session data; recompute in the background so the Stats API loop never waits on disk."""
+    with _SESSION_LOCK:
+        data = _SESSION_CACHE["data"]
+        stale = time.time() - _SESSION_CACHE["t"] > max_age
+        if stale and not _SESSION_CACHE["busy"]:
+            _SESSION_CACHE["busy"] = True
+            threading.Thread(target=_session_refresh, daemon=True).start()
+    return data
+
+_H2H_CACHE = {"sig": None, "data": None, "pub": None}
+_H2H_LOCK = threading.Lock()
+
+def _h2h_sig():
+    sig = []
+    for p in sorted(glob.glob(os.path.join(OUT, "2*.summary.txt")) + glob.glob(os.path.join(OUT, "2*.jsonl"))):
+        try:
+            st = os.stat(p)
+            sig.append((p, st.st_mtime_ns, st.st_size))
+        except OSError:
+            pass
+    return tuple(sig)
+
+def h2h_cached():
+    """Head-to-head history; recomputed only when the logged match files change."""
+    sig = _h2h_sig()
+    with _H2H_LOCK:
+        if _H2H_CACHE["sig"] == sig and _H2H_CACHE["data"] is not None:
+            return _H2H_CACHE["data"], _H2H_CACHE["pub"]
+    try:
+        data = rl_kiosk_data.head_to_head(OUT)
+        pub = rl_kiosk_data.h2h_public(data)
+    except Exception as e:
+        log(f"h2h compute error: {e!r}")
+        return None, None
+    with _H2H_LOCK:
+        _H2H_CACHE.update(sig=sig, data=data, pub=pub)
+    return data, pub
+
+def push(force=False):
+    t = time.time()
+    if not force and t - _last_push[0] < 0.2:
+        return
+    _last_push[0] = t
+    payload = json.dumps(live_snapshot(), ensure_ascii=False)
+    with SUBS_LOCK:
+        for q in list(SUBS):
+            try:
+                q.put_nowait(payload)
+            except queue.Full:
+                pass
+
+def set_event(text):
+    with LIVE_LOCK:
+        LIVE["last_event"] = text
+        LIVE["last_event_ts"] = now().strftime("%H:%M:%S")
+
+def live_update_state(d):
+    game = d.get("Game") or {}
+    with LIVE_LOCK:
+        LIVE["in_match"] = True
+        if d.get("MatchGuid"):
+            LIVE["guid"] = d.get("MatchGuid")
+        for t in game.get("Teams") or []:
+            tn = t.get("TeamNum")
+            if tn in (0, 1):
+                LIVE["teams"][tn] = {"name": t.get("Name") or TEAM.get(tn), "score": t.get("Score", 0)}
+        if "TimeSeconds" in game:
+            LIVE["clock"] = game.get("TimeSeconds")
+        LIVE["overtime"] = bool(game.get("bOvertime"))
+        LIVE["arena"] = game.get("Arena", LIVE["arena"])
+        if game.get("PlaylistId") is not None:
+            LIVE["playlist"] = game.get("PlaylistId")
+        if game.get("bHasWinner") and game.get("Winner"):
+            LIVE["winner"] = game.get("Winner")
+        LIVE["players"] = [{
+            "name": p.get("Name"), "team": p.get("TeamNum"), "score": p.get("Score", 0),
+            "goals": p.get("Goals", 0), "assists": p.get("Assists", 0), "saves": p.get("Saves", 0),
+            "shots": p.get("Shots", 0), "demos": p.get("Demos", 0), "boost": p.get("Boost"),
+        } for p in d.get("Players") or []]
+    push()
+
+def live_event(ev, d):
+    if ev == "MatchCreated":
+        with LIVE_LOCK:
+            LIVE["in_match"] = True
+            LIVE["winner"] = None
+            LIVE["guid"] = d.get("MatchGuid")
+            LIVE["teams"] = {0: {"name": "Blue", "score": 0}, 1: {"name": "Orange", "score": 0}}
+            LIVE["players"] = []
+        set_event("Match created")
+    elif ev == "GoalScored":
+        if not _is_valid_goal(d):
+            return
+        sc = d.get("Scorer") or {}
+        a = pname(d.get("Assister"))
+        lt_name, _, own_goal = _goal_last_touch(d)
+        sub = (pname(sc) or "") + (f"  (assist {a})" if a else "")
+        if own_goal:
+            sub += f"  [OG: {lt_name}]"
+        set_toast("goal", "GOAL!", sub, sc.get("TeamNum"))
+        set_event(f"GOAL! {sub}")
+    elif ev == "StatfeedEvent":
+        name = (d.get("EventName") or "")
+        main = pname(d.get("MainTarget")); sec = pname(d.get("SecondaryTarget"))
+        if name.lower().startswith("demol"):
+            set_toast("demo", "DEMO!", f"{main} demolished {sec}", (d.get("MainTarget") or {}).get("TeamNum"), 2200)
+            set_event(f"DEMO: {main} demolished {sec}")
+        elif name.lower() == "epicsave":
+            set_toast("epic", "EPIC SAVE!", main or "", (d.get("MainTarget") or {}).get("TeamNum"), 2400)
+            set_event(f"EPIC SAVE by {main}")
+        elif "save" in name.lower():
+            set_toast("save", "SAVE!", main or "", (d.get("MainTarget") or {}).get("TeamNum"), 2000)
+            set_event(f"SAVE by {main}")
+        else:
+            set_event(f"{d.get('Type') or name}: {main}")
+    elif ev == "PlayerJoined":
+        set_event(f"{d.get('PlayerName')} joined")
+    elif ev == "PlayerLeft":
+        set_event(f"{d.get('PlayerName')} left")
+    elif ev == "MatchEnded":
+        w = d.get("WinnerTeamNum")
+        with LIVE_LOCK:
+            if w in (0, 1):
+                LIVE["winner"] = LIVE["teams"].get(w, {}).get("name")
+            s = LIVE["teams"]
+            txt = f"MATCH OVER: {s[0]['name']} {s[0]['score']} - {s[1]['score']} {s[1]['name']}"
+        set_event(txt)
+        with LIVE_LOCK:
+            me = next((p for p in LIVE["players"] if is_me(p.get("name"))), None)
+            t0, t1 = LIVE["teams"][0]["score"], LIVE["teams"][1]["score"]
+        if me is not None and me.get("team") in (0, 1) and w in (0, 1):
+            won = me["team"] == w
+            mine, theirs = (t0, t1) if me["team"] == 0 else (t1, t0)
+            set_toast("win" if won else "loss", "VICTORY" if won else "DEFEAT", f"{mine} - {theirs}", None, 6000)
+        else:
+            set_toast("goal", "MATCH OVER", txt.replace("MATCH OVER: ", ""), None, 5000)
+    elif ev == "MatchDestroyed":
+        with LIVE_LOCK:
+            LIVE["in_match"] = False
+    push(force=True)
+
+PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rocket League live</title>
+<style>
+ html,body{margin:0;height:100%;background:#0b0d12;color:#f2f2f2;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+ #wrap{display:flex;flex-direction:column;height:100vh;padding:1.5vh 2vw;box-sizing:border-box}
+ #app{display:flex;flex-direction:column;height:100%}
+ .score{display:flex;align-items:center;justify-content:space-between;gap:2vw}
+ .team{flex:1;text-align:center;border-radius:2vh;padding:1.5vh 1vw}
+ .blue{background:linear-gradient(180deg,#0d47a1,#062a63)} .orange{background:linear-gradient(180deg,#e65100,#8a3100)}
+ .tname{font-size:6vh;font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+ .tscore{font-size:26vh;font-weight:900;line-height:1}
+ .mid{width:22vw;text-align:center}
+ .clock{font-size:14vh;font-weight:800;font-variant-numeric:tabular-nums}
+ .ot{font-size:4vh;color:#ffd54f;font-weight:700;min-height:4.5vh}
+ .status{font-size:2.6vh;color:#9aa3b2}
+ .players{display:flex;gap:2vw;flex:1;margin-top:1.5vh;min-height:0}
+ .col{flex:1;display:flex;flex-direction:column;gap:1vh}
+ table{width:100%;border-collapse:collapse;font-size:3.6vh}
+ th{color:#9aa3b2;font-weight:600;font-size:2.6vh;text-align:center;padding:.4vh}
+ td{padding:.6vh .6vw;text-align:center;border-bottom:1px solid #222836}
+ td.n{text-align:left;font-weight:700;font-size:4vh}
+ .rank{font-size:2.8vh;color:#ffd54f;font-weight:700;margin-top:.4vh}
+ .badge{display:inline-block;margin-left:.5vw;padding:0 .4vw;border-radius:.6vh;font-size:2.4vh;font-weight:700;vertical-align:middle}
+ .badge.cr{background:#9146ff;color:#fff}
+ .badge.rk{background:#222836;color:#cfd6e4;font-weight:600}
+ .last{margin-top:1.5vh;text-align:center;font-size:5.5vh;font-weight:800;color:#ffd54f;min-height:7vh}
+ .lts{font-size:2.6vh;color:#9aa3b2;font-weight:400}
+ pre{white-space:pre-wrap;font-size:3.2vh;line-height:1.35;background:#121620;border-radius:2vh;padding:2vh 2vw;margin:0;flex:1;overflow:auto;font-family:ui-monospace,Menlo,Consolas,monospace}
+ h2{font-size:4.5vh;margin:0 0 1vh;color:#9aa3b2;text-align:center}
+</style></head><body><div id="wrap"><div id="app"></div></div>
+<script>
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function fmtClock(c, ot){ if(c==null) return "--:--"; c=Math.max(0,Math.round(c)); const m=Math.floor(c/60), s=c%60; return (ot?"+":"") + m + ":" + String(s).padStart(2,"0"); }
+let ME = new Set();
+function rankLine(d){
+  const r = d.own_rank;
+  if (!r) return "";
+  let s = "Your rank: " + esc(r.tier_name);
+  if (r.mmr != null) s += " &middot; rating " + Number(r.mmr).toFixed(2);
+  if (r.playlist) s += " &middot; " + esc(r.playlist);
+  const ch = r.change;
+  if (ch && ch.mmr_delta != null) s += " (" + (ch.mmr_delta >= 0 ? "+" : "") + Number(ch.mmr_delta).toFixed(2) + ")";
+  if (ch && ch.tier) s += " &middot; " + esc(ch.tier);
+  return '<div class="rank">' + s + '</div>';
+}
+function ptable(players, team, opps){
+  const rows = players.filter(p => p.team === team).map(p => {
+    const o = (opps || {})[p.name];
+    let badges = "";
+    if (o && !ME.has(p.name)) {
+      badges += '<span class="badge rk">' + esc(o.rank === "unknown" ? "rank ?" : o.rank + (o.mmr != null ? " " + o.mmr : "")) + '</span>';
+      if (o.creator) badges += '<span class="badge cr" title="' + esc((o.evidence || []).join("; ")) + '">CREATOR</span>';
+    }
+    return '<tr><td class="n">' + esc(p.name) + badges + '</td><td>' + p.score + '</td><td>' + p.goals + '</td><td>' + p.assists + '</td><td>' + p.saves + '</td><td>' + p.shots + '</td><td>' + p.demos + '</td></tr>'; }).join("");
+  return '<table><tr><th style="text-align:left">Player</th><th>Score</th><th>Goals</th><th>Assists</th><th>Saves</th><th>Shots</th><th>Demos</th></tr>' + rows + '</table>';
+}
+function render(d){
+  if (d.me && Array.isArray(d.me.names)) ME = new Set(d.me.names);
+  const app = document.getElementById("app");
+  const t0 = d.teams["0"], t1 = d.teams["1"];
+  const last = '<div class="last">' + esc(d.last_event) + ' <span class="lts">' + esc(d.last_event_ts || "") + '</span></div>';
+  if (d.in_match) {
+    app.innerHTML =
+     '<div class="score">' +
+      '<div class="team blue"><div class="tname">' + esc(t0.name) + '</div><div class="tscore">' + t0.score + '</div></div>' +
+      '<div class="mid"><div class="clock">' + fmtClock(d.clock, d.overtime) + '</div><div class="ot">' + (d.overtime ? "OVERTIME" : (d.winner ? "Winner: " + esc(d.winner) : "")) + '</div>' +
+        '<div class="status">' + (d.connected ? "live" : "game not connected") + (d.arena ? " &middot; " + esc(d.arena) : "") + '</div></div>' +
+      '<div class="team orange"><div class="tname">' + esc(t1.name) + '</div><div class="tscore">' + t1.score + '</div></div>' +
+     '</div>' +
+     '<div class="players"><div class="col">' + ptable(d.players, 0, d.opponents) + '</div><div class="col">' + ptable(d.players, 1, d.opponents) + '</div></div>' + rankLine(d) + last;
+  } else {
+    const s = d.last_summary;
+    app.innerHTML = '<h2>No match running' + (d.connected ? "" : " &middot; waiting for Rocket League") + ' &middot; last match</h2>' +
+      '<pre>' + (s ? esc(s.text) : "No matches logged yet.") + '</pre>' + last;
+  }
+}
+let got = false;
+function connect(){
+  const es = new EventSource("/events");
+  es.onmessage = e => { got = true; render(JSON.parse(e.data)); };
+  es.onerror = () => { es.close(); setTimeout(connect, 2000); };
+}
+connect();
+fetch("/state").then(r => r.json()).then(d => { if(!got) render(d); });
+</script></body></html>
+"""
+
+def allowed(addr):
+    try:
+        ip = ipaddress.ip_address(addr.split("%")[0])
+        if ip.version == 6 and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        return any(ip in n for n in LAN_NETS)
+    except ValueError:
+        return False
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+    def do_GET(self):
+        if not allowed(self.client_address[0]):
+            self.send_response(403); self.end_headers(); self.wfile.write(b"LAN only"); return
+        path = self.path.split("?")[0]
+        if path in ("/", "/index.html"):
+            body = PAGE.encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers(); self.wfile.write(body)
+        elif path in ("/kiosk", "/kiosk/", "/kiosk.html"):
+            try:
+                with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "kiosk.html"), "rb") as f:
+                    body = f.read()
+            except OSError:
+                self.send_response(404); self.end_headers(); return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers(); self.wfile.write(body)
+        elif path == "/state":
+            body = json.dumps(live_snapshot(), ensure_ascii=False).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers(); self.wfile.write(body)
+        elif path in ("/h2h", "/h2h/"):
+            from urllib.parse import urlparse, parse_qs
+            q = parse_qs(urlparse(self.path).query)
+            data, pub = h2h_cached()
+            if data is None:
+                body = json.dumps({"error": "h2h unavailable"}).encode(); code = 500
+            elif q.get("name") or q.get("id"):
+                name = (q.get("name") or [None])[0]
+                pid = (q.get("id") or [None])[0]
+                rec = rl_kiosk_data.h2h_lookup(data, name, pid)
+                if rec is None:
+                    body = json.dumps({"name": name, "id": pid, "found": False,
+                                       "vs": {"games": 0, "wins": 0, "losses": 0}, "with": {"games": 0}}, ensure_ascii=False).encode()
+                else:
+                    body = json.dumps(dict(rec, found=True), ensure_ascii=False).encode()
+                code = 200
+            else:
+                body = json.dumps(pub, ensure_ascii=False).encode(); code = 200
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers(); self.wfile.write(body)
+        elif path in ("/replays", "/replays/"):
+            if REPLAY_WATCHER is None:
+                body = json.dumps({"count": 0, "replays": []}).encode()
+            else:
+                body = json.dumps(REPLAY_WATCHER.list_replays(), ensure_ascii=False).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers(); self.wfile.write(body)
+        elif path in ("/replay", "/replay/"):
+            from urllib.parse import urlparse, parse_qs
+            q = parse_qs(urlparse(self.path).query)
+            rid = (q.get("id") or [None])[0]
+            guid = (q.get("guid") or [None])[0]
+            if REPLAY_WATCHER is None:
+                rec = None
+            else:
+                if not rid and guid:
+                    rid = REPLAY_WATCHER.find_by_guid(guid)
+                rec = REPLAY_WATCHER.get_replay(rid)
+            if rec is None:
+                body = json.dumps({"error": "replay not found"}).encode()
+                code = 404
+            else:
+                body = json.dumps(rec, ensure_ascii=False).encode()
+                code = 200
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers(); self.wfile.write(body)
+        elif path == "/events":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "keep-alive")
+            self.end_headers()
+            q = queue.Queue(maxsize=50)
+            with SUBS_LOCK:
+                SUBS.append(q)
+            try:
+                self.wfile.write(b"data: " + json.dumps(live_snapshot(), ensure_ascii=False).encode() + b"\n\n")
+                self.wfile.flush()
+                while True:
+                    try:
+                        payload = q.get(timeout=15)
+                        self.wfile.write(b"data: " + payload.encode() + b"\n\n")
+                    except queue.Empty:
+                        self.wfile.write(b": keepalive\n\n")
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
+            finally:
+                with SUBS_LOCK:
+                    if q in SUBS:
+                        SUBS.remove(q)
+        else:
+            self.send_response(404); self.end_headers()
+
+def start_web():
+    try:
+        srv = ThreadingHTTPServer((WEB_BIND, WEB_PORT), Handler)
+    except OSError as e:
+        log(f"scoreboard web server failed on {WEB_BIND}:{WEB_PORT}: {e}")
+        return
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    log(f"scoreboard serving on {WEB_BIND}:{WEB_PORT}")
+
+def run():
+    os.makedirs(OUT, exist_ok=True)
+    lg = Logger()
+    stop = {"v": False}
+    def onsig(*_):
+        stop["v"] = True
+    signal.signal(signal.SIGTERM, onsig)
+    signal.signal(signal.SIGINT, onsig)
+    was_connected = False
+    log(f"logger started, target {HOST}:{PORT}")
+    global ENRICHER
+    if rl_config.ENABLE_ENRICHMENT:
+        ENRICHER = rl_enrich.Enricher(OUT, on_result=on_enrich, log=log)
+    global REPLAY_WATCHER
+    def on_replay_analyzed(a):
+        sc = a.get("score") or [0, 0]
+        sub = f"{a.get('arena_name') or a.get('map') or 'Match'} · {sc[0]}–{sc[1]}"
+        set_toast("replay", "REPLAY ANALYZED", sub, a.get("my_team"), 3600)
+        push(force=True)
+    REPLAY_WATCHER = rl_replay_watcher.ReplayWatcher(OUT, on_analyzed=on_replay_analyzed, log=log)
+    REPLAY_WATCHER.start()
+    start_web()
+    while not stop["v"]:
+        try:
+            s = socket.create_connection((HOST, PORT), timeout=5)
+        except OSError:
+            if was_connected:
+                log("disconnected from game")
+                lg.close_match("game closed / connection lost")
+                was_connected = False
+            time.sleep(3)
+            continue
+        if not was_connected:
+            log("connected to Stats API")
+            with LIVE_LOCK: LIVE["connected"] = True
+            push(force=True)
+            was_connected = True
+        s.settimeout(2)
+        dec = Decoder()
+        try:
+            while not stop["v"]:
+                try:
+                    chunk = s.recv(65536)
+                except socket.timeout:
+                    continue
+                if not chunk:
+                    break
+                for msg in dec.feed(chunk.decode("utf-8", "replace")):
+                    try:
+                        lg.handle(msg)
+                    except Exception as e:
+                        log(f"handler error: {e!r}")
+        finally:
+            s.close()
+        log("connection closed")
+        lg.close_match("game closed / connection lost")
+        with LIVE_LOCK:
+            LIVE["connected"] = False
+            LIVE["in_match"] = False
+        push(force=True)
+        was_connected = False
+        time.sleep(2)
+    lg.close_match("logger stopped")
+    log("logger stopped")
+
+if __name__ == "__main__":
+    REPLAY = len(sys.argv) > 2 and sys.argv[1] == "--replay"
+    if len(sys.argv) > 2 and sys.argv[1] == "--replay":
+        os.makedirs(OUT, exist_ok=True)
+        if rl_config.ENABLE_ENRICHMENT:
+            ENRICHER = rl_enrich.Enricher(OUT, on_result=on_enrich, log=log)
+        lg = Logger()
+        dec = Decoder()
+        with open(sys.argv[2]) as f:
+            for msg in dec.feed(f.read()):
+                lg.handle(msg)
+        lg.close_match("replay finished")
+        if ENRICHER is not None:
+            ENRICHER.q.join()  # let background lookups finish and update summaries
+    else:
+        run()
+
