@@ -119,6 +119,7 @@ nav button.rot small{display:block;font-size:0.67rem;font-weight:600;opacity:.8}
 .lm td.n{text-align:left;font-weight:700}
 .lm tr.me td{color:var(--me)}
 /* ---------- nav */
+.appver{position:absolute;right:.6vw;bottom:.15vh;font-size:0.5rem;color:#5d6880;letter-spacing:.04em;pointer-events:none;z-index:5}
 nav{display:flex;gap:1vw;height:9vh;padding:.8vh 0 1vh}
 nav button{flex:1;border:0;border-radius:1.6vh;background:var(--panel2);color:var(--dim);font-size:0.97rem;font-weight:800;font-family:inherit;cursor:pointer;padding:0 .3vw;white-space:nowrap}
 nav button.on{background:#2b3a5e;color:#fff;box-shadow:inset 0 -.6vh 0 var(--gold)}
@@ -730,6 +731,7 @@ button.oprow{appearance:none;border:0;font-family:inherit;color:inherit;text-ali
     <button data-v="live">Live</button><button data-v="overview">Overview</button><button data-v="session">Session</button><button data-v="last">Last match</button><button data-v="replay">Replay</button><button data-v="opps">Opponents</button><button data-v="playstyle">Playstyle</button>
     <button id="rotbtn" class="rot">&#8635; Rotate<small>off</small></button>
   </nav>
+  <span id="appver" class="appver" aria-label="RL Companion version"></span>
 </div>
 <div id="toast"><div class="k"></div><div class="s"></div></div>
 <script>
@@ -1398,6 +1400,7 @@ function nextToast(){
 /* ---------------- state */
 function render(d){
   syncMe(d);
+  if (d && d.version && $("appver")) $("appver").textContent = "v" + d.version;
   state = d;
   var live = !!d.in_match;
   if (live && !lastMatchFlag && !forced) { backToLive(); manualLive = false; setView("live"); }

@@ -11,6 +11,7 @@ and writes per-match files under ~/rl-stats/:
 import json, os, socket, sys, time, datetime, signal, threading
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rl_config
+import rl_version
 import rl_enrich
 import rl_kiosk_data
 import rl_replay_watcher
@@ -852,6 +853,7 @@ def live_snapshot():
     with LIVE_LOCK:
         d = json.loads(json.dumps(LIVE))
     d["me"] = {"names": sorted(ME_NAMES), "display": ME_DISPLAY}
+    d["version"] = rl_version.__version__
     d["last_summary"] = last_summary()
     d["timeline"] = timeline_snapshot()
     d["recent"] = recent_results()
@@ -1687,6 +1689,14 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-cache")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers(); self.wfile.write(body)
+        elif path in ("/version", "/version/"):
+            body = json.dumps({"name": "rl-companion", "version": rl_version.__version__,
+                               "playstyle_version": getattr(rl_playstyle, "VERSION", None)}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers(); self.wfile.write(body)
         elif path in ("/timeline", "/timeline/"):
             from urllib.parse import urlparse, parse_qs
             q = parse_qs(urlparse(self.path).query)
@@ -1829,7 +1839,7 @@ def run():
     signal.signal(signal.SIGTERM, onsig)
     signal.signal(signal.SIGINT, onsig)
     was_connected = False
-    log(f"logger started, target {HOST}:{PORT}")
+    log(f"RL Companion {rl_version.__version__} logger started, target {HOST}:{PORT}")
     global ENRICHER
     if rl_config.ENABLE_ENRICHMENT:
         ENRICHER = rl_enrich.Enricher(OUT, on_result=on_enrich, log=log)
