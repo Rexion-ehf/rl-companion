@@ -385,7 +385,10 @@ def _tl_new():
     return {"guid": None, "started": None, "ended": False, "end_reason": None, "winner": None,
             "regulation": 300, "clock": None, "overtime": False, "elapsed": 0.0, "ot_elapsed": 0.0,
             "teams": {0: "Blue", 1: "Orange"}, "score": [0, 0], "players": {}, "events": [], "seq": 0,
-            "last_save": {}}
+            "last_save": {},
+            "boost": {},        # player -> {"team": t, "samples": [[t, boost], ...]}
+            "plastats": {},     # player -> latest touches/score from UpdateState
+            "last_sample_wall": 0.0, "last_sample_t": None, "bInReplay": False}
 
 TL = _tl_new()
 TL_HAVE = [False]   # a match timeline exists (current or last finished)
@@ -463,6 +466,91 @@ def tl_state(d):
                 TL["players"][p["Name"]] = p["TeamNum"]
     if "TimeSeconds" in game:
         tl_clock(game.get("TimeSeconds"), game.get("bOvertime"), guid)
+    tl_sample(d)
+
+def tl_sample(d):
+    """About once per second: record each player's boost (and touches) on the match timeline."""
+    game = d.get("Game") or {}
+    players = d.get("Players") or []
+    if not players:
+        return
+    w = time.time()
+    with TL_LOCK:
+        if not TL_HAVE[0] or TL["ended"]:
+            return
+        TL["bInReplay"] = bool(game.get("bReplay"))
+        for p in players:
+            n = p.get("Name")
+            if n and p.get("TeamNum") in (0, 1):
+                TL["plastats"][n] = {"team": p["TeamNum"], "touches": p.get("Touches"), "score": p.get("Score")}
+        if w - TL["last_sample_wall"] < 0.95:
+            return
+        if game.get("bReplay"):
+            return  # goal replay: boost is frozen / not meaningful
+        t = round(_tl_elapsed_locked(), 1)
+        if TL["last_sample_t"] is not None and t < TL["last_sample_t"]:
+            return
+        TL["last_sample_wall"] = w
+        TL["last_sample_t"] = t
+        for p in players:
+            n = p.get("Name")
+            if not n or p.get("TeamNum") not in (0, 1):
+                continue
+            b = p.get("Boost")
+            rec = TL["boost"].setdefault(n, {"team": p["TeamNum"], "samples": []})
+            rec["team"] = p["TeamNum"]
+            if b is None:
+                continue
+            try:
+                b = int(round(float(b)))
+            except (TypeError, ValueError):
+                continue
+            if rec["samples"] and rec["samples"][-1][0] == t:
+                rec["samples"][-1][1] = b
+            else:
+                rec["samples"].append([t, b])
+
+def _boost_stats(samples):
+    """Average boost, share of time at 0 / 100, and boost used / collected estimated from changes between samples."""
+    if not samples:
+        return None
+    vals = [b for _, b in samples]
+    n = len(vals)
+    used = 0
+    collected = 0
+    resets = 0
+    for (_, a), (_, b) in zip(samples, samples[1:]):
+        if b < a:
+            used += a - b
+        elif b > a:
+            if b == 33 and a < 33:
+                resets += 1  # respawn / kickoff reset to 33
+            else:
+                collected += b - a
+    return {"avg": round(sum(vals) / n, 1),
+            "zero_pct": round(100.0 * sum(1 for v in vals if v <= 0) / n, 1),
+            "full_pct": round(100.0 * sum(1 for v in vals if v >= 100) / n, 1),
+            "used": used, "collected": collected, "samples": n}
+
+def _tl_boost_locked():
+    out = {}
+    for n, rec in TL["boost"].items():
+        sm = rec["samples"]
+        out[n] = {"team": rec["team"], "samples": [list(x) for x in sm], "stats": _boost_stats(sm),
+                  "touches": (TL["plastats"].get(n) or {}).get("touches")}
+    for n, ps in TL["plastats"].items():
+        if n not in out:
+            out[n] = {"team": ps["team"], "samples": [], "stats": None, "touches": ps.get("touches")}
+    teams = {}
+    for tn in (0, 1):
+        sts = [v["stats"] for v in out.values() if v["team"] == tn and v["stats"]]
+        if sts:
+            teams[str(tn)] = {"avg": round(sum(x["avg"] for x in sts) / len(sts), 1),
+                              "zero_pct": round(sum(x["zero_pct"] for x in sts) / len(sts), 1),
+                              "used": sum(x["used"] for x in sts), "collected": sum(x["collected"] for x in sts)}
+        else:
+            teams[str(tn)] = None
+    return {"players": out, "teams": teams}
 
 def _tl_team_of(name, fallback=None):
     if name and name in TL["players"]:
@@ -585,6 +673,7 @@ def timeline_snapshot():
             "score": list(TL["score"]),
             "totals": totals,
             "events": [dict(e) for e in TL["events"]],
+            "boost": _tl_boost_locked(),
         }
 
 # ---------------------------------------------------------------- rank / creator enrichment
@@ -875,6 +964,7 @@ def live_update_state(d):
             "name": p.get("Name"), "team": p.get("TeamNum"), "score": p.get("Score", 0),
             "goals": p.get("Goals", 0), "assists": p.get("Assists", 0), "saves": p.get("Saves", 0),
             "shots": p.get("Shots", 0), "demos": p.get("Demos", 0), "boost": p.get("Boost"),
+            "touches": p.get("Touches"),
         } for p in d.get("Players") or []]
     push()
 

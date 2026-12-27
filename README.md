@@ -135,7 +135,7 @@ Settings are loaded in order of precedence: **environment variables** → **`con
 | `/` | Simple live scoreboard & last-match summary |
 | `/kiosk` | Full touch kiosk UI (Live, Overview, Session, Last match, Replay, Opponents) |
 | `/state` | Current live state, session stats, rank, H2H summary, replay metadata, the live match `timeline` and `recent` results (JSON) |
-| `/timeline` | Timestamped events (goals, demos, shots, saves, assists) of the current match on the match clock; keeps the last match after it ends (JSON) |
+| `/timeline` | Timestamped events (goals, demos, shots, saves, assists) of the current match on the match clock, plus per-player boost samples (about 1/s) and boost stats (average, time at 0, estimated used/collected) and touches; keeps the last match after it ends (JSON) |
 | `/events` | Server-Sent Events (SSE) live push stream |
 | `/h2h` | Full head-to-head table, or `/h2h?name=<player>` / `/h2h?id=<platform_id>` |
 | `/replays` | Index of analyzed replays (JSON) |

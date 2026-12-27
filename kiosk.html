@@ -281,6 +281,63 @@ nav button.on{background:#2b3a5e;color:#fff;box-shadow:inset 0 -.6vh 0 var(--gol
  .trend{min-height:5.6vh;padding:.3vh 1vw} .tchip .ts{font-size:0.72rem}
  .tlpanel{flex-basis:30vh}
 }
+
+/* ---------- live v2: single player row, timeline + boost charts, event list */
+#v-live .score{height:14.5vh}
+#v-live .team .sc{font-size:4.4rem}
+#v-live .rankbar{height:3.2vh;font-size:0.9rem}
+#v-live .live-mid{flex:0 0 auto;display:block;padding:.1vh 0 .5vh}
+#v-live .cards{display:flex;flex-direction:row;width:100%;flex:none;gap:.5vw;background:var(--panel);border-radius:1.4vh;padding:.5vh .5vw}
+#v-live .col{flex:1 1 0;flex-direction:row;gap:.5vw;min-width:0}
+#v-live .col.o{margin-left:.5vw}
+#v-live .pc{flex:1 1 0;min-width:0;padding:.3vh .55vw;border-left-width:.45vw}
+#v-live .pc .r1{gap:.35vw}
+#v-live .pc .pn{font-size:0.98rem}
+#v-live .pc .pts{font-size:0.95rem}
+#v-live .stats{font-size:0.7rem;gap:.45vw;flex-wrap:nowrap;white-space:nowrap}
+#v-live .badge{font-size:0.58rem;padding:.05vh .35vw}
+#v-live .pc .badge.rk, #v-live .pc .badge.cr{display:none}
+#v-live .cards.many .badge.h2{display:none}
+#v-live .cards.many .pc .pn{font-size:0.9rem}
+#v-live .boost{height:.7vh;margin-top:.3vh}
+.trend{margin-bottom:.5vh}
+.lv-bottom{flex:1 1 0;min-height:0;display:flex;gap:.8vw;margin-bottom:.6vh}
+.lv-charts{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:.5vh}
+.lv-charts .tlpanel{flex:1.45 1 0;margin-bottom:0;min-height:0}
+.bpanel{flex:1 1 0;min-height:0;background:var(--panel);border-radius:1.6vh;padding:.5vh 1vw .4vh;display:flex;flex-direction:column}
+.bpanel .rp-phead{margin-bottom:.1vh}
+.bpanel .rp-phead h2{font-size:0.78rem}
+#boost-svg{flex:1;min-height:0;width:100%;display:block}
+.lv-side{flex:0 0 31vw;min-width:0;display:flex;flex-direction:column;gap:.5vh}
+.evpanel{flex:1.25 1 0;min-height:0;background:var(--panel);border-radius:1.6vh;padding:.6vh .8vw .4vh;display:flex;flex-direction:column;overflow:hidden}
+.evpanel .rp-phead{margin-bottom:.3vh}
+.evpanel .rp-phead h2{font-size:0.78rem}
+.evlist{flex:1;min-height:0;display:flex;flex-direction:column;gap:.3vh;overflow:hidden}
+.evrow{display:flex;align-items:center;gap:.45vw;font-size:0.72rem;background:var(--panel2);border-radius:.8vh;padding:.2vh .5vw;white-space:nowrap}
+.evrow .et{color:var(--dim);font-weight:700;width:3.2vw;flex:none}
+.evrow .ei{width:1.3vw;flex:none;text-align:center;font-weight:900}
+.evrow .ep{font-weight:800;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.evrow .ep.b{color:#7fb4ff} .evrow .ep.o{color:#ffb36b}
+.evrow .ek{color:var(--dim);flex:none;font-size:0.68rem}
+.evrow .ek b{color:var(--txt)}
+.bspanel{flex:1 1 0;min-height:0;background:var(--panel);border-radius:1.6vh;padding:.6vh .8vw .4vh;display:flex;flex-direction:column;overflow:hidden}
+.bspanel .rp-phead{margin-bottom:.2vh}
+.bspanel .rp-phead h2{font-size:0.78rem}
+.bstable{width:100%;border-collapse:collapse;font-size:0.7rem}
+.bstable th{color:var(--dim);font-size:0.62rem;font-weight:700;text-align:right;padding:.15vh .25vw;border-bottom:1px solid #222a40}
+.bstable th:first-child{text-align:left}
+.bstable td{text-align:right;padding:.18vh .25vw;border-bottom:1px solid #1b2236;white-space:nowrap}
+.bstable td:first-child{text-align:left;font-weight:800;max-width:9vw;overflow:hidden;text-overflow:ellipsis}
+.bstable td.b{color:#7fb4ff} .bstable td.o{color:#ffb36b}
+.bstable tr.me td{color:var(--me)}
+.bstable td.na{color:var(--dim);font-weight:600}
+.bslegend{display:flex;flex-wrap:wrap;gap:.2vh .7vw;font-size:0.62rem;color:var(--dim);margin-top:.3vh}
+.bslegend i{display:inline-block;width:1.1vw;border-top:.35vh solid currentColor;vertical-align:middle;margin-right:.2vw;border-radius:1vh}
+.bslegend i.dash{border-top-style:dashed}
+@media (max-height:520px){
+ #v-live .score{height:14vh}
+ .evrow,.bstable{font-size:0.76rem}
+}
 </style></head>
 <body>
 <div id="app">
@@ -298,9 +355,27 @@ nav button.on{background:#2b3a5e;color:#fff;box-shadow:inset 0 -.6vh 0 var(--gol
     <div class="rankbar" id="rankbar"></div>
     <div class="live-mid"><div class="cards"><div class="col b" id="cb"></div><div class="col o" id="co"></div></div></div>
     <div class="trend" id="trend"></div>
-    <div class="tlpanel">
-      <div class="rp-phead"><h2>Match Timeline <small id="tl-sub" style="font-size:0.72rem;color:var(--dim);text-transform:none;letter-spacing:0;font-weight:600"></small></h2><div class="tl-legend" id="tl-legend"></div></div>
-      <svg id="tl-svg"></svg>
+    <div class="lv-bottom">
+      <div class="lv-charts">
+        <div class="tlpanel">
+          <div class="rp-phead"><h2>Match Timeline <small id="tl-sub" style="font-size:0.72rem;color:var(--dim);text-transform:none;letter-spacing:0;font-weight:600"></small></h2><div class="tl-legend" id="tl-legend"></div></div>
+          <svg id="tl-svg"></svg>
+        </div>
+        <div class="bpanel">
+          <div class="rp-phead"><h2>Boost over Time</h2><div class="tl-legend bslegend" id="boost-legend"></div></div>
+          <svg id="boost-svg"></svg>
+        </div>
+      </div>
+      <div class="lv-side">
+        <div class="evpanel">
+          <div class="rp-phead"><h2>Events</h2><span id="ev-cnt" style="font-size:0.66rem;color:var(--dim)"></span></div>
+          <div class="evlist" id="evlist"></div>
+        </div>
+        <div class="bspanel">
+          <div class="rp-phead"><h2>Boost &amp; Touches</h2><span style="font-size:0.62rem;color:var(--dim)">used/collected estimated</span></div>
+          <div id="bstable"></div>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -422,7 +497,7 @@ function fmtDelta(x){ return (x >= 0 ? "+" : "") + Number(x).toFixed(2); }
 
 function setView(v){
   view = v;
-  ["live","overview","session","last","replay","opps","playstyle"].forEach(function(n){ $("v-" + n).classList.toggle("on", n === v); }); if (v === "replay" && typeof rpData !== "undefined" && rpData) setTimeout(function(){ drawHeatmap(rpData); }, 25); if (v === "playstyle" && typeof loadPlaystyle === "function") loadPlaystyle(); if (v === "live" && state) setTimeout(function(){ drawTimeline(state); }, 25);
+  ["live","overview","session","last","replay","opps","playstyle"].forEach(function(n){ $("v-" + n).classList.toggle("on", n === v); }); if (v === "replay" && typeof rpData !== "undefined" && rpData) setTimeout(function(){ drawHeatmap(rpData); }, 25); if (v === "playstyle" && typeof loadPlaystyle === "function") loadPlaystyle(); if (v === "live" && state) setTimeout(function(){ drawTimeline(state); drawBoost(state); }, 25);
   Array.prototype.forEach.call($("nav").children, function(b){ b.classList.toggle("on", b.getAttribute("data-v") === v); });
 }
 
@@ -493,11 +568,15 @@ function renderLive(d){
   }
   $("rankbar").innerHTML = rb;
   var ps = d.players || [];
+  var nb = ps.filter(function(p){ return p.team === 0; }).length, no = ps.filter(function(p){ return p.team === 1; }).length;
+  $("cb").parentNode.classList.toggle("many", ps.length > 4);
+  $("cb").style.flexGrow = Math.max(1, nb); $("co").style.flexGrow = Math.max(1, no);
   $("cb").innerHTML = ps.filter(function(p){ return p.team === 0; }).map(function(p){ return card(p, d); }).join("");
   $("co").innerHTML = ps.filter(function(p){ return p.team === 1; }).map(function(p){ return card(p, d); }).join("");
   var tl = d.timeline || {}, sub = $("tl-sub");
   if (sub) sub.textContent = tl.ended ? "· last match" + (tl.overtime ? " (overtime)" : "") : (d.in_match ? "" : "");
   if (view === "live") drawTimeline(d); else drawTimeline.pending = true;
+  renderLiveExtra(d);
 }
 
 
@@ -654,7 +733,121 @@ function drawTimeline(d){
       (tl.ended ? '<span style="color:var(--gold)">final</span>' : '');
   }
 }
-window.addEventListener("resize", function(){ if (state) drawTimeline(state); });
+window.addEventListener("resize", function(){ if (state) { drawTimeline(state); drawBoost(state); } });
+
+
+/* ---------------- live v2: event list + boost chart/stats */
+var EV_ICON = {goal: "&#9679;", demo: "&#10005;", shot: "&#9670;", save: "&#9670;", assist: "A"};
+var EV_COLOR = {goal: "#ffd54f", demo: "#ff7a7a", shot: "#9fb3d9", save: "#3ddc84", assist: "#cfd6e4"};
+function evTime(e, reg){
+  if (e.ot) return "+" + tlFmt(Math.max(0, e.t - reg));
+  return tlFmt(Math.max(0, reg - e.t)); // remaining clock, like the in-game clock
+}
+function renderEvents(d){
+  var el = $("evlist"); if (!el) return;
+  var tl = d.timeline || {}, reg = tl.regulation || 300;
+  var evs = (tl.events || []).slice().sort(function(a, b){ return b.t - a.t || b.seq - a.seq; });
+  var rows = [];
+  var maxRows = 7;
+  for (var i = 0; i < evs.length && rows.length < maxRows; i++) {
+    var e = evs[i];
+    if (!EV_ICON[e.kind]) continue;
+    var tc = e.team === 0 ? "b" : "o";
+    var what = "";
+    if (e.kind === "goal") what = "<b>Goal</b>" + (e.own_goal ? " (OG " + esc(e.last_touch || "") + ")" : "") + (e.assister ? " · assist " + esc(e.assister) : "");
+    else if (e.kind === "demo") what = "<b>Demo</b> → " + esc(e.victim || "");
+    else if (e.kind === "shot") what = "Shot";
+    else if (e.kind === "save") what = e.epic ? "<b>Epic save</b>" : "Save";
+    else if (e.kind === "assist") continue; // shown with the goal
+    var ic = EV_ICON[e.kind], col = e.kind === "save" && e.epic ? "#c58bff" : EV_COLOR[e.kind];
+    rows.push('<div class="evrow"><span class="et">' + evTime(e, reg) + '</span><span class="ei" style="color:' + col + '">' + ic + '</span><span class="ep ' + tc + '">' + esc(e.player || "") + '</span><span class="ek">' + what + '</span></div>');
+  }
+  el.innerHTML = rows.length ? rows.join("") : '<div class="empty" style="font-size:0.75rem">No events yet</div>';
+  var c = $("ev-cnt");
+  if (c) c.textContent = evs.length ? evs.filter(function(e){ return e.kind !== "assist"; }).length + " events · newest first" : "";
+}
+
+function boostPlayers(d){
+  var tl = d.timeline || {}, b = (tl.boost || {}).players || {};
+  var order = [];
+  (d.players || []).forEach(function(p){ if (p.name && b[p.name]) order.push(p.name); });
+  Object.keys(b).forEach(function(n){ if (order.indexOf(n) < 0) order.push(n); });
+  order.sort(function(a, c){ return (b[a].team || 0) - (b[c].team || 0); });
+  return order.map(function(n){ return [n, b[n]]; });
+}
+var PCOLORS = {0: ["#2f8cff", "#8fc0ff", "#1f5fbf"], 1: ["#ff8a1f", "#ffc48a", "#c25f00"]};
+
+function drawBoost(d){
+  var svg = $("boost-svg"); if (!svg) return;
+  var W = svg.clientWidth, H = svg.clientHeight;
+  if (!W || !H) return;
+  var tl = d.timeline || {};
+  var reg = tl.regulation || 300;
+  var elapsed = tl.elapsed || 0;
+  var end = Math.max(reg, tl.duration || 0, elapsed);
+  if (end > reg) end = Math.max(end, reg + 30);
+  var fs = Math.max(8, Math.min(15, H / 9));
+  var L = fs * 2.4, R = fs * 1.2, T = fs * 0.6, B = fs * 1.8;
+  var pw = W - L - R, ph = H - T - B;
+  var X = function(t){ return L + Math.max(0, Math.min(end, t)) / end * pw; };
+  var Y = function(v){ return T + ph - Math.max(0, Math.min(100, v)) / 100 * ph; };
+  var s = ['<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif">'];
+  if (end > reg) s.push('<rect x="' + X(reg).toFixed(1) + '" y="' + T + '" width="' + (X(end) - X(reg)).toFixed(1) + '" height="' + ph + '" fill="#ffd54f" opacity="0.08"/>');
+  [0, 33, 100].forEach(function(v){
+    s.push('<line x1="' + L + '" y1="' + Y(v).toFixed(1) + '" x2="' + (W - R) + '" y2="' + Y(v).toFixed(1) + '" stroke="#222a40" stroke-width="1"/>');
+    s.push('<text x="' + (L - fs * 0.4).toFixed(1) + '" y="' + (Y(v) + fs * 0.35).toFixed(1) + '" fill="#93a0b8" font-size="' + (fs * 0.8).toFixed(1) + '" text-anchor="end">' + v + '</text>');
+  });
+  var tickStep = end > 480 ? 120 : 60;
+  for (var t = 0; t <= Math.min(end, reg); t += tickStep) {
+    var x = X(t);
+    s.push('<line x1="' + x.toFixed(1) + '" y1="' + T + '" x2="' + x.toFixed(1) + '" y2="' + (T + ph) + '" stroke="#1b2236" stroke-width="1"/>');
+    s.push('<text x="' + x.toFixed(1) + '" y="' + (T + ph + fs * 1.2).toFixed(1) + '" fill="#93a0b8" font-size="' + (fs * 0.8).toFixed(1) + '" text-anchor="middle">' + tlFmt(t) + '</text>');
+  }
+  var idx = {0: 0, 1: 0}, any = false, legend = [];
+  boostPlayers(d).forEach(function(pn){
+    var n = pn[0], rec = pn[1], tm = rec.team === 1 ? 1 : 0;
+    var sm = rec.samples || [];
+    var col = PCOLORS[tm][idx[tm] % 3]; idx[tm]++;
+    var dash = idx[tm] > 1 ? ' stroke-dasharray="' + (fs * 0.6).toFixed(1) + ' ' + (fs * 0.35).toFixed(1) + '"' : "";
+    legend.push('<span style="color:' + col + '"><i' + (idx[tm] > 1 ? ' class="dash"' : '') + '></i>' + esc(n) + '</span>');
+    if (sm.length < 2) return;
+    any = true;
+    var p = "";
+    sm.forEach(function(q, i){
+      if (i === 0) { p += "M" + X(q[0]).toFixed(1) + " " + Y(q[1]).toFixed(1); return; }
+      // break the line across gaps (missing boost data)
+      if (q[0] - sm[i - 1][0] > 12) p += " M" + X(q[0]).toFixed(1) + " " + Y(q[1]).toFixed(1);
+      else p += " L" + X(q[0]).toFixed(1) + " " + Y(q[1]).toFixed(1);
+    });
+    s.push('<path d="' + p + '" fill="none" stroke="' + col + '" stroke-width="' + (fs * 0.2).toFixed(1) + '"' + dash + ' stroke-linejoin="round" opacity="0.95"/>');
+  });
+  if (!tl.ended && tl.available !== false) {
+    var xc = X(elapsed);
+    s.push('<line x1="' + xc.toFixed(1) + '" y1="' + T + '" x2="' + xc.toFixed(1) + '" y2="' + (T + ph) + '" stroke="#f4f6fb" stroke-width="1.2" opacity="0.6"/>');
+  }
+  if (!any) s.push('<text x="' + (L + pw / 2).toFixed(1) + '" y="' + (T + ph / 2).toFixed(1) + '" fill="#93a0b8" font-size="' + fs.toFixed(1) + '" text-anchor="middle">Boost samples appear during the match</text>');
+  s.push("</svg>");
+  svg.innerHTML = s.join("");
+  var lg = $("boost-legend"); if (lg) lg.innerHTML = legend.join("");
+}
+
+function renderBoostStats(d){
+  var el = $("bstable"); if (!el) return;
+  var rows = boostPlayers(d).map(function(pn){
+    var n = pn[0], rec = pn[1], st = rec.stats;
+    var tc = rec.team === 1 ? "o" : "b";
+    var me = ME[n] ? " me" : "";
+    var touch = rec.touches != null ? rec.touches : "–";
+    if (!st || st.samples < 3) return '<tr class="' + me + '"><td class="' + tc + '">' + esc(n) + '</td><td class="na" colspan="5">boost n/a</td><td>' + touch + '</td></tr>';
+    return '<tr class="' + me + '"><td class="' + tc + '">' + esc(n) + '</td><td>' + Math.round(st.avg) + '</td><td>' + Math.round(st.zero_pct) + '%</td><td>' + st.used + '</td><td>' + st.collected + '</td><td>' + touch + '</td></tr>';
+  }).join("");
+  el.innerHTML = '<table class="bstable"><tr><th>Player</th><th>Avg</th><th>0 boost</th><th>Used</th><th>Coll.</th><th>Touch</th></tr>' + (rows || '<tr><td class="na" colspan="6">No boost data yet</td></tr>') + '</table>';
+}
+function renderLiveExtra(d){
+  renderEvents(d);
+  renderBoostStats(d);
+  if (view === "live") drawBoost(d);
+}
 
 /* ---------------- last match card */
 function lastCardHTML(s, withClock){
