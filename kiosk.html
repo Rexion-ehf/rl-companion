@@ -269,9 +269,13 @@ nav button.on{background:#2b3a5e;color:#fff;box-shadow:inset 0 -.6vh 0 var(--gol
 .tlpanel{flex:0 0 31vh;min-height:0;background:var(--panel);border-radius:1.6vh;padding:.7vh 1vw .5vh;margin-bottom:.6vh;display:flex;flex-direction:column}
 .tlpanel .rp-phead{margin-bottom:.2vh}
 .tlpanel .rp-phead h2{font-size:0.82rem}
-.tl-legend{display:flex;align-items:center;gap:.9vw;font-size:0.72rem;color:var(--dim);font-weight:700;white-space:nowrap}
+.tlpanel .rp-phead h2{white-space:nowrap}
+.tlpanel{overflow:hidden}
+.tlpanel .rp-phead{gap:.6vw;min-width:0}
+.tl-legend{flex:0 1 auto;min-width:0;overflow:hidden;justify-content:flex-end}
+.tl-legend{display:flex;align-items:center;gap:.55vw;font-size:0.66rem;color:var(--dim);font-weight:700;white-space:nowrap}
 .tl-legend span{display:inline-flex;align-items:center;gap:.3vw}
-.tl-legend i{display:inline-block;width:1.6vw;height:0;border-top:.45vh solid currentColor;border-radius:1vh}
+.tl-legend i{display:inline-block;width:1.2vw;height:0;border-top:.45vh solid currentColor;border-radius:1vh}
 .tl-legend i.dash{border-top-style:dashed;border-top-width:.3vh;opacity:.8}
 .tl-legend b.mk{display:inline-block;width:.9rem;text-align:center;font-size:0.8rem}
 .tl-legend .cnt{color:var(--txt)}
@@ -338,6 +342,22 @@ nav button.on{background:#2b3a5e;color:#fff;box-shadow:inset 0 -.6vh 0 var(--gol
  #v-live .score{height:14vh}
  .evrow,.bstable{font-size:0.76rem}
 }
+
+/* ---------- live v3: boost columns inside the timeline chart, clickable W/L history chips */
+.lv-charts .tlpanel{flex:1 1 0}
+.trend{min-height:6.4vh;padding:.35vh .8vw}
+.trend .chips{gap:.35vw;overflow:visible}
+.tchip{appearance:none;border:0;font-family:inherit;cursor:pointer;min-width:3.6vw;min-height:5.4vh;padding:.3vh .4vw;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.tchip.sel{box-shadow:0 0 0 .45vh #fff, 0 0 1.2vh rgba(255,255,255,.6);transform:translateY(-.2vh)}
+.tchip.livechip{background:#1f6f43;color:#eafff2;min-width:5.2vw;border:.25vh solid #3ddc84}
+.tchip.livechip.on{background:#3ddc84;color:#04120a}
+.tchip.livechip .tr{font-size:0.8rem;letter-spacing:.06em}
+.tchip .ts{font-size:0.68rem}
+.trend.hist h2{color:var(--gold)}
+#v-live.hist .score{outline:.3vh solid rgba(255,213,79,.55);outline-offset:-.3vh;border-radius:1.6vh}
+.histbadge{display:inline-block;background:var(--gold);color:#1a1400;font-weight:900;border-radius:.6vh;padding:.05vh .5vw;margin-right:.4vw;letter-spacing:.05em}
+.tl-legend i.bar{height:1.1vh;border-top:0;width:1vw;opacity:.55;border-radius:.2vh}
+.tl-legend i.bar.b{background:#2f8cff} .tl-legend i.bar.o{background:#ff8a1f}
 </style></head>
 <body>
 <div id="app">
@@ -358,12 +378,8 @@ nav button.on{background:#2b3a5e;color:#fff;box-shadow:inset 0 -.6vh 0 var(--gol
     <div class="lv-bottom">
       <div class="lv-charts">
         <div class="tlpanel">
-          <div class="rp-phead"><h2>Match Timeline <small id="tl-sub" style="font-size:0.72rem;color:var(--dim);text-transform:none;letter-spacing:0;font-weight:600"></small></h2><div class="tl-legend" id="tl-legend"></div></div>
+          <div class="rp-phead"><h2>Timeline <small id="tl-sub" style="font-size:0.72rem;color:var(--dim);text-transform:none;letter-spacing:0;font-weight:600"></small></h2><div class="tl-legend" id="tl-legend"></div></div>
           <svg id="tl-svg"></svg>
-        </div>
-        <div class="bpanel">
-          <div class="rp-phead"><h2>Boost over Time</h2><div class="tl-legend bslegend" id="boost-legend"></div></div>
-          <svg id="boost-svg"></svg>
         </div>
       </div>
       <div class="lv-side">
@@ -497,7 +513,7 @@ function fmtDelta(x){ return (x >= 0 ? "+" : "") + Number(x).toFixed(2); }
 
 function setView(v){
   view = v;
-  ["live","overview","session","last","replay","opps","playstyle"].forEach(function(n){ $("v-" + n).classList.toggle("on", n === v); }); if (v === "replay" && typeof rpData !== "undefined" && rpData) setTimeout(function(){ drawHeatmap(rpData); }, 25); if (v === "playstyle" && typeof loadPlaystyle === "function") loadPlaystyle(); if (v === "live" && state) setTimeout(function(){ drawTimeline(state); drawBoost(state); }, 25);
+  ["live","overview","session","last","replay","opps","playstyle"].forEach(function(n){ $("v-" + n).classList.toggle("on", n === v); }); if (v === "replay" && typeof rpData !== "undefined" && rpData) setTimeout(function(){ drawHeatmap(rpData); }, 25); if (v === "playstyle" && typeof loadPlaystyle === "function") loadPlaystyle(); if (v === "live" && state) setTimeout(function(){ var dd = liveData(); drawTimeline(dd); }, 25);
   Array.prototype.forEach.call($("nav").children, function(b){ b.classList.toggle("on", b.getAttribute("data-v") === v); });
 }
 
@@ -548,6 +564,8 @@ function card(p, d){
     (b == null ? "" : '<span>Boost <b>' + b + '</b></span>') + '</div>' + boost + '</div>';
 }
 function renderLive(d){
+  d = liveData();
+  $("v-live").classList.toggle("hist", !!d.history);
   var t0 = d.teams["0"], t1 = d.teams["1"];
   $("tbn").textContent = t0.name; $("tbs").textContent = t0.score;
   $("ton").textContent = t1.name; $("tos").textContent = t1.score;
@@ -574,7 +592,11 @@ function renderLive(d){
   $("cb").innerHTML = ps.filter(function(p){ return p.team === 0; }).map(function(p){ return card(p, d); }).join("");
   $("co").innerHTML = ps.filter(function(p){ return p.team === 1; }).map(function(p){ return card(p, d); }).join("");
   var tl = d.timeline || {}, sub = $("tl-sub");
-  if (sub) sub.textContent = tl.ended ? "· last match" + (tl.overtime ? " (overtime)" : "") : (d.in_match ? "" : "");
+  if (sub) {
+    if (d.history) sub.innerHTML = '<span class="histbadge">HISTORY</span>' + esc((d.start || "").slice(0, 16)) + (d.result ? " · " + (d.result === "W" ? "Win" : "Loss") + " " + esc(d.gf + "\u2013" + d.ga) : "") +
+      (tl.source === "replay" ? " · replay" : "");
+    else sub.textContent = tl.ended ? "· last match" + (tl.overtime ? " (overtime)" : "") : "";
+  }
   if (view === "live") drawTimeline(d); else drawTimeline.pending = true;
   renderLiveExtra(d);
 }
@@ -584,14 +606,17 @@ function renderLive(d){
 function renderTrend(d){
   var el = $("trend"); if (!el) return;
   var rc = d.recent || {}, ms = (rc.matches || []).slice(-15);
-  var chips = ms.map(function(m, i){
+  var chips = '<button type="button" class="tchip livechip' + (histKey ? "" : " on") + '" data-live="1" aria-label="Back to live"><span class="tr">LIVE</span><span class="ts">' + (state && state.in_match ? "now" : "latest") + '</span></button>' +
+  ms.map(function(m, i){
     var r = m.result === "W" ? "W" : "L";
-    return '<div class="tchip ' + r + (m.completed === false ? " unf" : "") + (i === ms.length - 1 ? " newest" : "") + '" title="' + esc((m.start || "") + " " + (m.playlist || "")) + '"><span class="tr">' + r + '</span><span class="ts">' + esc(m.score || "") + '</span></div>';
+    var k = m.key || m.guid || ("start:" + m.start);
+    return '<button type="button" class="tchip ' + r + (m.completed === false ? " unf" : "") + (i === ms.length - 1 ? " newest" : "") + (histKey && histKey === k ? " sel" : "") + '" data-key="' + esc(k) + '" title="' + esc((m.start || "") + " " + (m.playlist || "")) + '"><span class="tr">' + r + '</span><span class="ts">' + esc(m.score || "") + '</span></button>';
   }).join("");
   var w = rc.wins || 0, l = rc.losses || 0;
   var st = rc.streak, sh = "";
   if (st && st.count) sh = '<span class="streak ' + st.result + '">' + st.count + " " + (st.result === "W" ? (st.count > 1 ? "wins" : "win") : (st.count > 1 ? "losses" : "loss")) + ' in a row</span>';
-  el.innerHTML = '<h2>Last ' + (ms.length || 15) + ' &middot; oldest &rarr; newest</h2><div class="chips">' + (chips || '<span class="empty" style="font-size:0.8rem">No logged matches yet</span>') + '</div>' +
+  el.classList.toggle("hist", !!histKey);
+  el.innerHTML = '<h2>' + (histKey ? 'History &middot; tap LIVE' : 'Last ' + (ms.length || 15) + ' &middot; oldest &rarr; newest') + '</h2><div class="chips">' + (chips || '<span class="empty" style="font-size:0.8rem">No logged matches yet</span>') + '</div>' +
     '<span class="tally"><span class="w">' + w + 'W</span> &ndash; <span class="l">' + l + 'L</span></span>' + sh;
 }
 
@@ -609,7 +634,7 @@ function drawTimeline(d){
   var end = Math.max(reg, tl.duration || 0, elapsed);
   if (end > reg) end = Math.max(end, reg + 30); // a little room in overtime
   var fs = Math.max(9, Math.min(16, H / 13));
-  var L = fs * 2.2, R = fs * 1.2, T = fs * 1.9, B = fs * 2.0;
+  var L = fs * 2.2, R = fs * 2.4, T = fs * 1.9, B = fs * 2.0;
   var pw = W - L - R, ph = H - T - B;
   var X = function(t){ return L + Math.max(0, Math.min(end, t)) / end * pw; };
   var kinds = ["goal", "demo", "shot", "save"];
@@ -665,6 +690,8 @@ function drawTimeline(d){
     return p;
   }
   var lastT = tl.ended ? end : Math.max(elapsed, sorted.length ? sorted[sorted.length - 1].t : 0);
+  // boost columns (secondary axis 0-100 on the right): average boost per 15 s bucket, per team
+  var binfo = drawBoostColumns(s, tl, X, T, ph, W, R, fs, end, lastT, col);
   // demos: lighter dashed step lines
   [0, 1].forEach(function(tm){
     if (!cum.demo[tm].length) return;
@@ -717,23 +744,25 @@ function drawTimeline(d){
     s.push('<line x1="' + xc.toFixed(1) + '" y1="' + (T - fs * 0.2).toFixed(1) + '" x2="' + xc.toFixed(1) + '" y2="' + (T + ph) + '" stroke="#f4f6fb" stroke-width="1.5" opacity="0.7"/>');
   }
   if (!sorted.length) {
-    s.push('<text x="' + (L + pw / 2).toFixed(1) + '" y="' + (T + ph / 2).toFixed(1) + '" fill="#93a0b8" font-size="' + (fs * 1.05).toFixed(1) + '" text-anchor="middle">' + (tl.available === false ? "Timeline starts with the next match" : "No goals, demos, shots or saves yet") + '</text>');
+    var msg = tl.history && tl.timeline_recorded === false ? "No timeline recorded for this match" : (tl.available === false ? "Timeline starts with the next match" : "No goals, demos, shots or saves yet");
+    s.push('<text x="' + (L + pw / 2).toFixed(1) + '" y="' + (T + ph / 2).toFixed(1) + '" fill="#93a0b8" font-size="' + (fs * 1.05).toFixed(1) + '" text-anchor="middle">' + msg + '</text>');
   }
   s.push('</svg>');
   svg.innerHTML = s.join("");
   var lg = $("tl-legend");
   if (lg) {
     var tn = tl.teams || {};
-    lg.innerHTML = '<span style="color:' + col[0] + '"><i></i>' + tlEsc(tn["0"] || "Blue") + ' goals <b class="cnt">' + cnt.goal[0] + '</b></span>' +
-      '<span style="color:' + col[1] + '"><i></i>' + tlEsc(tn["1"] || "Orange") + ' goals <b class="cnt">' + cnt.goal[1] + '</b></span>' +
+    lg.innerHTML = '<span style="color:' + col[0] + '"><i></i>goals <b class="cnt">' + cnt.goal[0] + '</b></span>' +
+      '<span style="color:' + col[1] + '"><i></i><b class="cnt">' + cnt.goal[1] + '</b></span>' +
       '<span style="color:' + colL[0] + '"><i class="dash"></i>demos <b class="cnt">' + cnt.demo[0] + '</b></span>' +
-      '<span style="color:' + colL[1] + '"><i class="dash"></i>demos <b class="cnt">' + cnt.demo[1] + '</b></span>' +
+      '<span style="color:' + colL[1] + '"><i class="dash"></i><b class="cnt">' + cnt.demo[1] + '</b></span>' +
       '<span>&#9670; shots <b class="cnt">' + cnt.shot[0] + '&ndash;' + cnt.shot[1] + '</b></span>' +
       '<span style="color:#3ddc84">&#9670; saves <b class="cnt">' + cnt.save[0] + '&ndash;' + cnt.save[1] + '</b></span>' +
-      (tl.ended ? '<span style="color:var(--gold)">final</span>' : '');
+      (binfo ? '<span style="color:#9fb3d9"><i class="bar b"></i><i class="bar o"></i>boost avg</span>' : '') +
+      (tl.ended && !tl.history ? '<span style="color:var(--gold)">final</span>' : '');
   }
 }
-window.addEventListener("resize", function(){ if (state) { drawTimeline(state); drawBoost(state); } });
+window.addEventListener("resize", function(){ if (state) { var dd = liveData(); drawTimeline(dd); } });
 
 
 /* ---------------- live v2: event list + boost chart/stats */
@@ -846,8 +875,100 @@ function renderBoostStats(d){
 function renderLiveExtra(d){
   renderEvents(d);
   renderBoostStats(d);
-  if (view === "live") drawBoost(d);
 }
+
+
+/* boost columns: returns true if anything was drawn */
+function drawBoostColumns(s, tl, X, T, ph, W, R, fs, end, lastT, col){
+  var bp = (tl.boost || {}).players || {};
+  var names = Object.keys(bp);
+  if (!names.length) return false;
+  var bucket = end > 600 ? 30 : 15;
+  var nb = Math.ceil(end / bucket);
+  var sums = [[], []], cnts = [[], []];
+  for (var i = 0; i < nb; i++) { sums[0].push(0); sums[1].push(0); cnts[0].push(0); cnts[1].push(0); }
+  var any = false;
+  names.forEach(function(n){
+    var rec = bp[n], tm = rec.team === 1 ? 1 : 0;
+    (rec.samples || []).forEach(function(q){
+      var t = q[0];
+      if (t == null || q[1] == null) return;
+      if (!tl.ended && t > lastT + 1) return;
+      var b = Math.floor(t / bucket);
+      if (b < 0 || b >= nb) return;
+      sums[tm][b] += q[1]; cnts[tm][b]++; any = true;
+    });
+  });
+  if (!any) return false;
+  var YB = function(v){ return T + ph - Math.max(0, Math.min(100, v)) / 100 * ph; };
+  var base = T + ph;
+  var teamsWith = [0, 1].filter(function(tm){ return cnts[tm].some(function(c){ return c > 0; }); });
+  for (var b = 0; b < nb; b++) {
+    var t0 = b * bucket, t1 = Math.min(end, t0 + bucket);
+    if (!tl.ended && t0 > lastT) break;
+    var x0 = X(t0), x1 = X(t1);
+    var gap = Math.max(1, (x1 - x0) * 0.08);
+    var wAll = x1 - x0 - 2 * gap;
+    teamsWith.forEach(function(tm, j){
+      if (!cnts[tm][b]) return;
+      var avg = sums[tm][b] / cnts[tm][b];
+      var w = wAll / teamsWith.length;
+      var x = x0 + gap + j * w;
+      var y = YB(avg);
+      s.push('<rect x="' + (x + w * 0.06).toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + (w * 0.88).toFixed(1) + '" height="' + Math.max(0, base - y).toFixed(1) + '" fill="' + col[tm] + '" opacity="0.22" rx="1"/>');
+    });
+  }
+  [0, 50, 100].forEach(function(v){
+    s.push('<text x="' + (W - R + fs * 0.3).toFixed(1) + '" y="' + (YB(v) + fs * 0.35).toFixed(1) + '" fill="#7f8ba3" font-size="' + (fs * 0.72).toFixed(1) + '" text-anchor="start">' + v + '</text>');
+  });
+  return true;
+}
+
+/* ---------------- live v3: old matches in the live layout (tap a W/L chip) */
+var histKey = null, histData = null, histLoading = null, histReq = 0;
+var manualLive = false;
+function liveData(){
+  if (histKey && histData) {
+    var d = {}, src = state || {}, k;
+    for (k in src) d[k] = src[k];
+    for (k in histData) d[k] = histData[k];
+    d.history = true;
+    d.h2h = src.h2h; d.opponents = {};
+    return d;
+  }
+  return state || {};
+}
+function rerenderLive(){
+  if (!state) return;
+  renderLive(state); renderTrend(state);
+}
+function showHistory(key){
+  if (!key) return;
+  if (histKey === key) { backToLive(); return; }
+  histKey = key; histLoading = key;
+  var my = ++histReq;
+  manualLive = true;
+  if (view !== "live") setView("live");
+  fetch("/timeline?guid=" + encodeURIComponent(key)).then(function(r){ return r.json(); }).then(function(h){
+    if (my !== histReq || histKey !== key) return;
+    if (!h || h.found === false) { backToLive(); return; }
+    histData = h; histLoading = null;
+    rerenderLive();
+  }).catch(function(){ if (my === histReq) backToLive(); });
+  rerenderLive();
+}
+function backToLive(){
+  if (!histKey && !histData) return;
+  histKey = null; histData = null; histLoading = null; histReq++;
+  rerenderLive();
+}
+document.addEventListener("click", function(e){
+  var b = e.target.closest && e.target.closest("#trend .tchip");
+  if (!b) return;
+  e.preventDefault();
+  if (b.getAttribute("data-live")) { manualLive = true; backToLive(); return; }
+  showHistory(b.getAttribute("data-key"));
+});
 
 /* ---------------- last match card */
 function lastCardHTML(s, withClock){
@@ -1036,9 +1157,10 @@ function render(d){
   syncMe(d);
   state = d;
   var live = !!d.in_match;
-  if (live && !lastMatchFlag && !forced) setView("live");
-  if (!live && lastMatchFlag && !forced) setView("session");
-  if (!lastMatchFlag && !live && !forced && view === "live") setView("session");
+  if (live && !lastMatchFlag && !forced) { backToLive(); manualLive = false; setView("live"); }
+  if (live && histKey && d.guid && histData && histData.guid === d.guid) backToLive();
+  if (!live && lastMatchFlag && !forced && !histKey) setView("session");
+  if (!lastMatchFlag && !live && !forced && view === "live" && !histKey && !manualLive) setView("session");
   lastMatchFlag = live;
   renderLive(d); renderTrend(d); renderSession(d); renderLast(d); renderOpps(d); renderOverview(d); if (d.replays_meta) { var sig = d.replays_meta.count + ":" + d.replays_meta.latest_id; if (sig !== rpLastSig) { rpLastSig = sig; rpIdx = 0; loadReplays(true); } }
   rotateOnState(live);
@@ -1073,7 +1195,7 @@ setInterval(function(){ if (!sseOk) { fetch("/state").then(function(r){ return r
 var order = ["live", "overview", "session", "last", "replay", "opps"];
 $("nav").addEventListener("click", function(e){
   var b = e.target.closest("button"); if (!b || !b.getAttribute("data-v")) return;
-  forced = null; setView(b.getAttribute("data-v"));
+  forced = null; manualLive = b.getAttribute("data-v") === "live"; setView(b.getAttribute("data-v"));
 });
 var sx = null, sy = null;
 document.addEventListener("touchstart", function(e){ var t = e.changedTouches[0]; sx = t.clientX; sy = t.clientY; }, {passive:true});
@@ -1108,7 +1230,7 @@ function lsSet(k, v){ try { localStorage.setItem(k, v); } catch (e) {} }
     lsSet(LS_ON, rotOn ? "1" : "0"); lsSet(LS_SEC, String(rotSec));
   }
 })();
-function rotPaused(){ return Date.now() < rotPauseUntil; }
+function rotPaused(){ return Date.now() < rotPauseUntil || !!histKey; }
 function updateRotBtn(){
   var b = $("rotbtn");
   b.classList.toggle("on", rotOn);
@@ -1117,6 +1239,7 @@ function updateRotBtn(){
 }
 function rotStep(){
   if (!rotOn || forced) return;
+  if (histKey) { if (view !== "live") setView("live"); return; }
   if (state && state.in_match) { if (view !== "live") setView("live"); return; }
   if (rotPaused()) return;
   var i = ROT_VIEWS.indexOf(view);
@@ -1489,6 +1612,22 @@ function renderPlaystyle(d){
 loadPlaystyle();
 
 setView(forced || "session");
+(function(){
+  var h = params.get("hist");
+  if (h == null) return;
+  var tries = 0;
+  (function wait(){
+    var ms = state && state.recent && state.recent.matches;
+    if (ms && ms.length) {
+      var m = null;
+      if (h === "latest" || h === "") m = ms[ms.length - 1];
+      else if (/^[0-9]+$/.test(h) && +h < ms.length) m = ms[+h];
+      else m = ms.filter(function(x){ return x.key === h || x.guid === h || x.start === h; })[0];
+      if (m) { forced = "live"; manualLive = true; showHistory(m.key || m.guid || ("start:" + m.start)); return; }
+    }
+    if (++tries < 40) setTimeout(wait, 250);
+  })();
+})();
 rotRestart();
 })();
 </script></body></html>

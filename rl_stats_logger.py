@@ -407,6 +407,8 @@ def _tl_elapsed_locked():
 
 def tl_start(guid):
     global TL
+    if TL_HAVE[0] and not REPLAY:
+        tl_persist()  # keep the previous match (finished or abandoned) for the kiosk history
     with TL_LOCK:
         TL = _tl_new()
         TL["guid"] = guid or None
@@ -578,6 +580,7 @@ def tl_event(ev, d):
     if ev == "ClockUpdatedSeconds":
         tl_clock(d.get("TimeSeconds"), d.get("bOvertime"), guid)
         return
+    save_tl = False
     if not TL_HAVE[0]:
         if ev in ("MatchDestroyed", "PodiumStart", "MatchEnded"):
             return
@@ -633,11 +636,15 @@ def tl_event(ev, d):
             TL["end_reason"] = "MatchEnded"
             w = d.get("WinnerTeamNum")
             TL["winner"] = w if w in (0, 1) else None
+            save_tl = True
         elif ev == "MatchDestroyed":
             if not TL["ended"]:
                 TL["elapsed"] = _tl_elapsed_locked()
                 TL["ended"] = True
                 TL["end_reason"] = "left match"
+                save_tl = True
+    if save_tl:
+        tl_persist()
 
 def tl_close(reason):
     with TL_LOCK:
@@ -645,6 +652,8 @@ def tl_close(reason):
             TL["elapsed"] = _tl_elapsed_locked()
             TL["ended"] = True
             TL["end_reason"] = reason
+    if TL_HAVE[0]:
+        tl_persist()
 
 def timeline_snapshot():
     with TL_LOCK:
@@ -1125,6 +1134,535 @@ def allowed(addr):
     except ValueError:
         return False
 
+# ---------------------------------------------------------------- stored match timelines (kiosk Live: old games)
+# Each finished match timeline is written to <OUT>/timelines/<guid>.json so the kiosk can reopen it later.
+# Older matches (before this existed) are rebuilt on request from the logged .jsonl files, or from a saved
+# replay analysis when one matches; otherwise only the final score and players are returned.
+TIMELINE_DIR = os.path.join(OUT, "timelines")
+
+def _tl_safe_id(s):
+    return "".join(c for c in str(s or "") if c.isalnum() or c in "-_")[:64]
+
+def tl_persist():
+    """Write the current (finished) timeline to disk. Safe to call more than once."""
+    if REPLAY:
+        return
+    try:
+        snap = timeline_snapshot()
+        if not snap.get("available"):
+            return
+        gid = _tl_safe_id(snap.get("guid"))
+        if not gid:
+            st = snap.get("started") or ""
+            gid = "start-" + _tl_safe_id(st.replace("-", "").replace(":", "").replace("T", "-"))
+        if not snap.get("events") and not ((snap.get("boost") or {}).get("players")):
+            return
+        with LIVE_LOCK:
+            snap["live_players"] = json.loads(json.dumps(LIVE.get("players") or []))
+            snap["live_teams"] = {str(k): dict(v) for k, v in (LIVE.get("teams") or {}).items()}
+            snap["live_winner"] = LIVE.get("winner")
+            snap["live_guid"] = LIVE.get("guid")
+            pl = LIVE.get("playlist")
+            snap["playlist_name"] = rl_kiosk_data.playlist_name(pl) if pl is not None else None
+            snap["arena_name"] = rl_kiosk_data.arena_name(LIVE.get("arena"))
+            snap["own_rank"] = LIVE.get("own_rank")
+        if snap.get("live_guid") and snap.get("guid") and snap["live_guid"] != snap.get("guid"):
+            snap["live_players"] = []
+        snap["source"] = "stored"
+        snap["saved_at"] = now().isoformat(timespec="seconds")
+        os.makedirs(TIMELINE_DIR, exist_ok=True)
+        path = os.path.join(TIMELINE_DIR, gid + ".json")
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(snap, f, ensure_ascii=False)
+        os.replace(tmp, path)
+    except Exception as e:
+        log(f"timeline save error: {e!r}")
+
+def _summary_index():
+    """start string -> {"guid", "files": [jsonl...]} from summary files (merged duplicates share a guid)."""
+    idx = {}
+    by_guid = {}
+    for p in sorted(glob.glob(os.path.join(OUT, "2*.summary.txt"))):
+        try:
+            s = rl_kiosk_data.parse_summary(p)
+        except Exception:
+            s = None
+        if not s or "start" not in s:
+            continue
+        base = p[:-len(".summary.txt")]
+        g = s.get("guid") if s.get("guid") not in (None, "noguid") else None
+        rec = idx.setdefault(s["start"], {"guid": g, "files": []})
+        if g and not rec["guid"]:
+            rec["guid"] = g
+        if os.path.exists(base + ".jsonl"):
+            rec["files"].append(base + ".jsonl")
+        if g:
+            by_guid.setdefault(g, []).append(base + ".jsonl")
+    return idx, by_guid
+
+def _recent_match_list():
+    try:
+        ms = [m for m in rl_kiosk_data.collect_matches(OUT) if m.get("result") in ("W", "L")]
+    except Exception as e:
+        log(f"recent results error: {e!r}")
+        return []
+    idx, _ = _summary_index()
+    for m in ms:
+        rec = idx.get(m["start"]) or {}
+        m["guid"] = rec.get("guid")
+        m["key"] = rec.get("guid") or ("start:" + m["start"])
+    return ms
+
+def recent_results(n=15):
+    """Last n logged matches with a result for the local player, oldest first, plus W-L tally and current streak."""
+    sig = _h2h_sig()
+    with _RECENT_LOCK:
+        if _RECENT_CACHE["sig"] == sig and _RECENT_CACHE["data"] is not None:
+            return _RECENT_CACHE["data"]
+    ms = _recent_match_list()
+    if not ms and _RECENT_CACHE["data"] is not None and not glob.glob(os.path.join(OUT, "2*.summary.txt")):
+        return _RECENT_CACHE["data"]
+    out = []
+    for m in ms[-n:]:
+        gf, ga = rl_kiosk_data._my_score(m)
+        key = m.get("key")
+        has_tl = bool(m.get("guid") and os.path.exists(os.path.join(TIMELINE_DIR, _tl_safe_id(m["guid"]) + ".json")))
+        out.append({"start": m["start"], "time": m.get("time"), "result": m["result"],
+                    "score": f"{gf}\u2013{ga}", "gf": gf, "ga": ga,
+                    "playlist": m.get("playlist"), "completed": m.get("completed"),
+                    "guid": m.get("guid"), "key": key, "timeline": has_tl})
+    wins = sum(1 for m in out if m["result"] == "W")
+    streak = None
+    if out:
+        k = out[-1]["result"]
+        c = 0
+        for m in reversed(out):
+            if m["result"] != k:
+                break
+            c += 1
+        streak = {"result": k, "count": c}
+    data = {"matches": out, "wins": wins, "losses": len(out) - wins, "streak": streak, "total_logged": len(ms)}
+    with _RECENT_LOCK:
+        _RECENT_CACHE.update(sig=sig, data=data)
+    return data
+
+def _team_num(name, teams):
+    if name in teams:
+        return teams.index(name)
+    return {"Blue": 0, "Orange": 1}.get(name)
+
+def _match_players_view(m):
+    teams = m.get("teams") or ["Blue", "Orange"]
+    score = m.get("score") or [0, 0]
+    players = []
+    for p in m.get("players") or []:
+        tn = _team_num(p.get("team"), teams)
+        players.append({"name": p.get("name"), "team": tn if tn in (0, 1) else 0, "score": p.get("score") or 0,
+                        "goals": p.get("goals") or 0, "assists": p.get("assists") or 0, "saves": p.get("saves") or 0,
+                        "shots": p.get("shots") or 0, "demos": p.get("demos") or 0, "boost": None})
+    tv = {"0": {"name": teams[0] if teams else "Blue", "score": score[0]},
+          "1": {"name": teams[1] if len(teams) > 1 else "Orange", "score": score[1]}}
+    winner = None
+    if m.get("winner") in teams:
+        winner = m["winner"]
+    elif score[0] != score[1]:
+        winner = tv["0" if score[0] > score[1] else "1"]["name"]
+    return players, tv, winner
+
+def _elapsed_from_clock(clock, ot, reg):
+    try:
+        c = float(clock)
+    except (TypeError, ValueError):
+        return None
+    return reg + max(0.0, c) if ot else max(0.0, reg - c)
+
+def rebuild_timeline_from_logs(files, guid=None):
+    """Rebuild a timeline (same shape as timeline_snapshot) from logged .jsonl files of one match.
+    The match clock comes from ClockUpdatedSeconds / snapshots; boost from the ~5 s snapshots."""
+    recs = []
+    for f in files:
+        try:
+            with open(f, encoding="utf-8") as fh:
+                for ln in fh:
+                    try:
+                        recs.append(json.loads(ln))
+                    except ValueError:
+                        pass
+        except OSError:
+            pass
+    if not recs:
+        return None
+    recs.sort(key=lambda r: r.get("ts") or "")
+    reg = 300
+    clock = None
+    ot = False
+    elapsed = 0.0
+    ot_elapsed = 0.0
+    players = {}
+    teams = {0: "Blue", 1: "Orange"}
+    score = [0, 0]
+    events = []
+    seq = 0
+    last_save = {}
+    boost = {}
+    plastats = {}
+    winner = None
+    ended = False
+    started = None
+    in_replay = False
+    seen_clock = False
+
+    def cur_elapsed():
+        return elapsed
+
+    def set_clock(c, o):
+        nonlocal clock, ot, elapsed, ot_elapsed, reg, seen_clock
+        if c is None:
+            return
+        try:
+            c = float(c)
+        except (TypeError, ValueError):
+            return
+        seen_clock = True
+        if o:
+            if c <= 0 and ot_elapsed > 0:
+                ot = True
+                return
+            ot = True
+            ot_elapsed = max(ot_elapsed, c)
+            clock = c
+            elapsed = max(elapsed, reg + c)
+        else:
+            if ot:
+                return
+            if c > reg:
+                reg = int(c)
+            clock = c
+            elapsed = max(elapsed, reg - c)
+
+    def add(kind, team, player, wall, victim=None, victim_team=None, extra=None):
+        nonlocal seq
+        if team not in (0, 1):
+            return
+        seq += 1
+        ev = {"seq": seq, "t": round(cur_elapsed(), 1), "clock": clock, "ot": bool(ot), "wall": wall,
+              "kind": kind, "team": team, "player": player}
+        if victim:
+            ev["victim"] = victim
+            ev["victim_team"] = victim_team
+        if extra:
+            ev.update(extra)
+        events.append(ev)
+
+    for r in recs:
+        ev = r.get("Event")
+        d = r.get("Data") or {}
+        wall = r.get("ts")
+        g = d.get("MatchGuid") if isinstance(d, dict) else None
+        if guid and g and g != guid:
+            continue
+        if ev == "MatchCreated" and started is None:
+            started = (wall or "")[:19]
+        if ev == "ClockUpdatedSeconds":
+            if not in_replay:
+                set_clock(d.get("TimeSeconds"), d.get("bOvertime"))
+            elif d.get("bOvertime") and not ot:
+                pass
+        elif ev == "GoalReplayStart":
+            in_replay = True
+        elif ev in ("GoalReplayEnd", "RoundStarted"):
+            in_replay = False
+        elif ev == "UpdateStateSnapshot":
+            set_clock(d.get("clock"), d.get("overtime"))
+            for tn_name, v in (d.get("score") or {}).items():
+                tn = _team_num(tn_name, [teams[0], teams[1]])
+                if tn in (0, 1) and isinstance(v, int) and not ended:
+                    score[tn] = max(score[tn], v)
+            t = round(cur_elapsed(), 1)
+            for p in d.get("players") or []:
+                n = p.get("name")
+                if not n or p.get("team") not in (0, 1):
+                    continue
+                players[n] = p["team"]
+                ps = plastats.setdefault(n, {"team": p["team"]})
+                ps["team"] = p["team"]
+                if p.get("score") is not None:
+                    ps["score"] = p.get("score")
+                b = p.get("boost")
+                if b is None or in_replay:
+                    continue
+                try:
+                    b = int(round(float(b)))
+                except (TypeError, ValueError):
+                    continue
+                rec = boost.setdefault(n, {"team": p["team"], "samples": []})
+                rec["team"] = p["team"]
+                if rec["samples"] and rec["samples"][-1][0] == t:
+                    rec["samples"][-1][1] = b
+                elif not rec["samples"] or t > rec["samples"][-1][0]:
+                    rec["samples"].append([t, b])
+        elif ev == "PlayerJoined":
+            pass
+        elif ev == "GoalScored":
+            if ended or not _is_valid_goal(d):
+                continue
+            sc = d.get("Scorer") or {}
+            lt_name, lt_team, own_goal = _goal_last_touch(d)
+            team = sc.get("TeamNum")
+            extra = {"speed": round(float(d.get("GoalSpeed") or 0) * 0.036, 1)}
+            if own_goal:
+                extra["own_goal"] = True
+                extra["last_touch"] = lt_name
+            a = pname(d.get("Assister"))
+            if a:
+                extra["assister"] = a
+            if pname(sc):
+                players.setdefault(pname(sc), team)
+            add("goal", team, pname(sc), wall, extra=extra)
+        elif ev == "StatfeedEvent":
+            if ended:
+                continue
+            name = (d.get("EventName") or "").lower()
+            main = d.get("MainTarget") or {}
+            sec = d.get("SecondaryTarget") or {}
+            mn = pname(main)
+            mt = main.get("TeamNum") if main.get("TeamNum") in (0, 1) else players.get(mn)
+            if mn and mt in (0, 1):
+                players.setdefault(mn, mt)
+            if name.startswith("demol"):
+                vn = pname(sec)
+                st = sec.get("TeamNum") if sec.get("TeamNum") in (0, 1) else players.get(vn)
+                add("demo", mt, mn, wall, vn, st)
+            elif name == "shot":
+                add("shot", mt, mn, wall)
+            elif name in ("save", "epicsave"):
+                prev = last_save.get(mn)
+                if name == "save" and prev is not None and abs(cur_elapsed() - prev) <= 2.0:
+                    continue
+                last_save[mn] = cur_elapsed()
+                add("save", mt, mn, wall, extra={"epic": True} if name == "epicsave" else None)
+            elif name == "assist":
+                add("assist", mt, mn, wall)
+        elif ev == "MatchEnded":
+            ended = True
+            w = d.get("WinnerTeamNum")
+            winner = w if w in (0, 1) else None
+        elif ev == "MatchDestroyed":
+            ended = True
+    if not seen_clock and not events:
+        return None
+    totals = {k: [0, 0] for k in TL_KINDS}
+    gscore = [0, 0]
+    for e in events:
+        if e["kind"] in totals and e["team"] in (0, 1):
+            totals[e["kind"]][e["team"]] += 1
+        if e["kind"] == "goal" and e["team"] in (0, 1):
+            gscore[e["team"]] += 1
+    for tn in (0, 1):
+        score[tn] = max(score[tn], gscore[tn])
+    bp = {}
+    for n, rec in boost.items():
+        bp[n] = {"team": rec["team"], "samples": [list(x) for x in rec["samples"]], "stats": _boost_stats(rec["samples"]),
+                 "touches": None}
+    for n, ps in plastats.items():
+        if n not in bp:
+            bp[n] = {"team": ps["team"], "samples": [], "stats": None, "touches": None}
+    bteams = {}
+    for tn in (0, 1):
+        sts = [v["stats"] for v in bp.values() if v["team"] == tn and v["stats"]]
+        bteams[str(tn)] = ({"avg": round(sum(x["avg"] for x in sts) / len(sts), 1),
+                            "zero_pct": round(sum(x["zero_pct"] for x in sts) / len(sts), 1),
+                            "used": sum(x["used"] for x in sts), "collected": sum(x["collected"] for x in sts)}
+                           if sts else None)
+    end = max(float(reg), elapsed, reg + ot_elapsed)
+    return {
+        "available": True, "guid": guid, "started": started, "ended": True,
+        "end_reason": "MatchEnded" if winner is not None else "logged",
+        "winner": winner, "regulation": reg, "clock": clock, "overtime": ot,
+        "elapsed": round(elapsed, 1), "duration": round(end, 1),
+        "teams": {"0": teams[0], "1": teams[1]}, "score": score, "totals": totals,
+        "events": events, "boost": {"players": bp, "teams": bteams},
+        "players_seen": players, "source": "log",
+    }
+
+def rebuild_timeline_from_replay(a, guid=None):
+    goals = a.get("goals") or []
+    if not goals:
+        return None
+    reg = 300
+    events = []
+    score = [0, 0]
+    ot = bool(a.get("overtime"))
+    max_t = 0.0
+    for i, g in enumerate(goals):
+        team = g.get("scorer_team")
+        if team not in (0, 1):
+            continue
+        if g.get("overtime"):
+            t = reg + float(g.get("clock_s") or 0)
+        elif g.get("clock_s") is not None:
+            t = reg - float(g["clock_s"])
+        else:
+            t = float(g.get("time_s") or 0)
+        max_t = max(max_t, t)
+        ev = {"seq": i + 1, "t": round(t, 1), "clock": g.get("clock_s"), "ot": bool(g.get("overtime")),
+              "kind": "goal", "team": team, "player": g.get("scorer")}
+        if g.get("own_goal"):
+            ev["own_goal"] = True
+            ev["last_touch"] = g.get("last_touch")
+        if g.get("ball_speed_kmh") is not None:
+            ev["speed"] = g.get("ball_speed_kmh")
+        events.append(ev)
+        score[team] += 1
+    bp = {}
+    for p in a.get("players") or []:
+        b = p.get("boost") or {}
+        st = None
+        if b:
+            st = {"avg": b.get("avg"), "zero_pct": b.get("pct_zero"), "full_pct": b.get("pct_full"),
+                  "used": round(b.get("used") or 0), "collected": None, "samples": 0, "from_replay": True}
+        bp[p.get("name")] = {"team": p.get("team"), "samples": [], "stats": st, "touches": p.get("touches")}
+    dur = float(a.get("duration_s") or 0)
+    end = max(float(reg), max_t, dur if ot else 0)
+    return {"available": True, "guid": guid or a.get("match_guid"), "started": None, "ended": True,
+            "end_reason": "replay", "winner": None, "regulation": reg, "clock": None, "overtime": ot,
+            "elapsed": round(max_t, 1), "duration": round(end, 1), "teams": {"0": "Blue", "1": "Orange"},
+            "score": score, "totals": dict({k: [0, 0] for k in TL_KINDS}, goal=score),
+            "events": events, "boost": {"players": bp, "teams": {}}, "source": "replay",
+            "replay_players": a.get("players") or []}
+
+def _find_replay_analysis(m, guid):
+    best = None
+    for p in glob.glob(os.path.join(OUT, "replays", "*.analysis.json")):
+        try:
+            with open(p, encoding="utf-8") as f:
+                a = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if guid and a.get("match_guid") == guid:
+            return a
+        lm = a.get("linked_match") or {}
+        st = (lm.get("start") or "")[:19].replace("T", " ")
+        if st and st == m.get("start"):
+            best = a
+    return best
+
+_HIST_CACHE = {}
+
+def history_match(key):
+    """Live-layout data for an old match: timeline (stored, rebuilt from logs, or from a replay) + players."""
+    ms = _recent_match_list()
+    m = None
+    for x in ms:
+        if key and (x.get("key") == key or x.get("guid") == key or ("start:" + x["start"]) == key or x["start"] == key):
+            m = x
+            break
+    if m is None and key:
+        k8 = _tl_safe_id(key)[:8]
+        for x in ms:
+            if k8 and x.get("guid") and x["guid"].startswith(k8):
+                m = x
+                break
+    if m is None:
+        return None
+    guid = m.get("guid")
+    players, tv, winner = _match_players_view(m)
+    tl = None
+    source = None
+    if guid:
+        p = os.path.join(TIMELINE_DIR, _tl_safe_id(guid) + ".json")
+        if os.path.exists(p):
+            try:
+                with open(p, encoding="utf-8") as f:
+                    tl = json.load(f)
+                source = "stored"
+            except (OSError, ValueError):
+                tl = None
+    if tl is None:
+        ck = (m["start"], guid)
+        if ck in _HIST_CACHE:
+            tl = _HIST_CACHE[ck]
+        else:
+            _, by_guid = _summary_index()
+            files = []
+            if guid:
+                files = [f for f in by_guid.get(guid, []) if os.path.exists(f)]
+            if not files:
+                stamp = m["start"].replace("-", "").replace(":", "").replace(" ", "-")
+                files = [f for f in glob.glob(os.path.join(OUT, stamp + "_*.jsonl"))]
+            tl = rebuild_timeline_from_logs(sorted(set(files)), guid) if files else None
+            if tl is not None:
+                tl["source"] = "log"
+            _HIST_CACHE[ck] = tl
+        source = "log" if tl is not None else None
+    ra = None
+    if tl is None or not (tl.get("events") or []):
+        ra = _find_replay_analysis(m, guid)
+        if ra is not None:
+            rt = rebuild_timeline_from_replay(ra, guid)
+            if rt is not None:
+                if tl is not None and (tl.get("boost") or {}).get("players"):
+                    rt["boost"] = tl["boost"]
+                tl = rt
+                source = "replay"
+    if tl is None and ra is None:
+        ra = _find_replay_analysis(m, guid)
+    # replay boost stats fill players that have no sampled boost
+    if ra is None and tl is not None and source == "log":
+        bpl = (tl.get("boost") or {}).get("players") or {}
+        if any(not (bpl.get(p["name"]) or {}).get("stats") for p in players):
+            ra = _find_replay_analysis(m, guid)
+    if ra is not None and tl is not None:
+        bpl = tl.setdefault("boost", {"players": {}, "teams": {}}).setdefault("players", {})
+        for p in ra.get("players") or []:
+            n = p.get("name")
+            cur = bpl.get(n)
+            if cur and cur.get("stats"):
+                if cur.get("touches") is None and p.get("touches") is not None:
+                    cur["touches"] = p.get("touches")
+                continue
+            b = p.get("boost") or {}
+            if not b:
+                continue
+            bpl[n] = {"team": p.get("team"), "samples": (cur or {}).get("samples") or [],
+                      "stats": {"avg": b.get("avg"), "zero_pct": b.get("pct_zero"), "full_pct": b.get("pct_full"),
+                                "used": round(b.get("used") or 0), "collected": None, "samples": 0, "from_replay": True},
+                      "touches": p.get("touches")}
+    recorded = tl is not None and bool(tl.get("events") or ((tl.get("boost") or {}).get("players")))
+    if tl is None:
+        tl = {"available": False, "events": [], "elapsed": 0, "regulation": 300, "overtime": False, "ended": True,
+              "totals": {k: [0, 0] for k in TL_KINDS}, "score": [tv["0"]["score"], tv["1"]["score"]]}
+        source = "summary"
+    tl = dict(tl)
+    tl["ended"] = True
+    tl["history"] = True
+    tl["source"] = source
+    tl["timeline_recorded"] = recorded
+    if not recorded:
+        tl["note"] = "No timeline recorded"
+    # stored timelines carry the live player list; prefer summary stats (final) but keep touches
+    if source == "stored" and tl.get("live_players") and not players:
+        players = tl["live_players"]
+    bpl = (tl.get("boost") or {}).get("players") or {}
+    for p in players:
+        rec = bpl.get(p["name"])
+        if rec and p.get("touches") is None and rec.get("touches") is not None:
+            p["touches"] = rec["touches"]
+    w = tl.get("winner")
+    if winner is None and w in (0, 1):
+        winner = tv[str(w)]["name"]
+    gf, ga = rl_kiosk_data._my_score(m)
+    return {
+        "found": True, "history": True, "key": m.get("key"), "guid": guid, "start": m["start"],
+        "result": m.get("result"), "my_team": m.get("my_team"), "completed": m.get("completed"),
+        "gf": gf, "ga": ga, "source": source, "timeline_recorded": recorded,
+        "note": None if recorded else "No timeline recorded",
+        "in_match": False, "winner": winner, "clock": 0, "overtime": bool(tl.get("overtime")),
+        "teams": tv, "players": players, "timeline": tl,
+        "playlist_name": m.get("playlist"), "arena_name": m.get("arena"), "own_rank": m.get("own_rank"),
+    }
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -1150,8 +1688,23 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers(); self.wfile.write(body)
         elif path in ("/timeline", "/timeline/"):
-            body = json.dumps(timeline_snapshot(), ensure_ascii=False).encode()
-            self.send_response(200)
+            from urllib.parse import urlparse, parse_qs
+            q = parse_qs(urlparse(self.path).query)
+            key = (q.get("guid") or q.get("key") or q.get("start") or [None])[0]
+            code = 200
+            if key:
+                try:
+                    data = history_match(key)
+                except Exception as e:
+                    log(f"history error: {e!r}")
+                    data = None
+                if data is None:
+                    data = {"found": False, "error": "match not found"}
+                    code = 404
+            else:
+                data = timeline_snapshot()
+            body = json.dumps(data, ensure_ascii=False).encode()
+            self.send_response(code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Cache-Control", "no-cache")
             self.send_header("Content-Length", str(len(body)))
