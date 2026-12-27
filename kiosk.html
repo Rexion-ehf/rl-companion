@@ -235,6 +235,52 @@ nav button.on{background:#2b3a5e;color:#fff;box-shadow:inset 0 -.6vh 0 var(--gol
 .ps-drill .ds{font-size:0.67rem;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ps-drill .dc{display:flex;flex-wrap:wrap;gap:.4vw;margin-top:.1vh}
 .ps-code{font-size:0.64rem;font-family:ui-monospace,SFMono-Regular,monospace;background:#232e4a;color:#ffd54f;padding:.08vh .45vw;border-radius:.45vh;font-weight:700}
+
+/* ---------- live: compact score, centered players, W/L trend, timeline chart */
+#v-live .score{height:17vh;gap:1vw}
+#v-live .team .sc{font-size:5.2rem}
+#v-live .team .nm{font-size:1.1rem}
+#v-live .clock{font-size:3.3rem}
+#v-live .ot{font-size:1rem;min-height:2.4vh}
+#v-live .arena{font-size:0.84rem}
+#v-live .rankbar{height:3.6vh;font-size:0.95rem}
+#v-live .live-mid{flex:1 1 0;min-height:0;display:flex;justify-content:center;padding:.2vh 0 .6vh}
+#v-live .cards{flex:0 1 72vw;width:72vw;gap:.8vw;padding:0;background:var(--panel);border-radius:1.6vh;padding:.7vh .7vw}
+#v-live .col{gap:.6vh}
+#v-live .pc{padding:.35vh .8vw;border-radius:1.1vh;background:var(--panel2)}
+#v-live .pc.me{background:#23200f}
+#v-live .pc .pn{font-size:1.15rem}
+#v-live .pc .pts{font-size:1.1rem}
+#v-live .stats{font-size:0.8rem;gap:.9vw;margin-top:.1vh}
+#v-live .boost{height:.8vh;margin-top:.35vh}
+#v-live .badge{font-size:0.66rem}
+.trend{flex:0 0 auto;display:flex;align-items:center;gap:.8vw;background:var(--panel);border-radius:1.2vh;padding:.45vh 1vw;margin-bottom:.6vh;min-height:5.2vh}
+.trend h2{margin:0;font-size:0.78rem;color:var(--dim);font-weight:700;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.trend .chips{flex:1;display:flex;align-items:center;justify-content:flex-end;gap:.45vw;min-width:0;overflow:hidden}
+.tchip{flex:0 1 auto;min-width:3.2vw;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:.8vh;padding:.2vh .45vw;line-height:1.05;font-weight:900;color:#07090f}
+.tchip.W{background:var(--win)} .tchip.L{background:var(--loss)}
+.tchip .tr{font-size:0.86rem} .tchip .ts{font-size:0.66rem;font-weight:800;opacity:.85}
+.tchip.unf{outline:.25vh dashed rgba(255,255,255,.55);outline-offset:-.25vh}
+.tchip.newest{box-shadow:0 0 0 .3vh rgba(255,255,255,.35)}
+.trend .tally{font-size:0.95rem;font-weight:900;white-space:nowrap}
+.trend .tally .w{color:var(--win)} .trend .tally .l{color:var(--loss)}
+.trend .streak{font-size:0.78rem;font-weight:800;white-space:nowrap;border-radius:.7vh;padding:.15vh .55vw;background:var(--panel2);color:var(--dim)}
+.trend .streak.W{color:var(--win)} .trend .streak.L{color:var(--loss)}
+.tlpanel{flex:0 0 31vh;min-height:0;background:var(--panel);border-radius:1.6vh;padding:.7vh 1vw .5vh;margin-bottom:.6vh;display:flex;flex-direction:column}
+.tlpanel .rp-phead{margin-bottom:.2vh}
+.tlpanel .rp-phead h2{font-size:0.82rem}
+.tl-legend{display:flex;align-items:center;gap:.9vw;font-size:0.72rem;color:var(--dim);font-weight:700;white-space:nowrap}
+.tl-legend span{display:inline-flex;align-items:center;gap:.3vw}
+.tl-legend i{display:inline-block;width:1.6vw;height:0;border-top:.45vh solid currentColor;border-radius:1vh}
+.tl-legend i.dash{border-top-style:dashed;border-top-width:.3vh;opacity:.8}
+.tl-legend b.mk{display:inline-block;width:.9rem;text-align:center;font-size:0.8rem}
+.tl-legend .cnt{color:var(--txt)}
+#tl-svg{flex:1;min-height:0;width:100%;display:block}
+@media (max-height:520px){
+ #v-live .score{height:16vh} #v-live .team .sc{font-size:4.4rem}
+ .trend{min-height:5.6vh;padding:.3vh 1vw} .tchip .ts{font-size:0.72rem}
+ .tlpanel{flex-basis:30vh}
+}
 </style></head>
 <body>
 <div id="app">
@@ -250,7 +296,12 @@ nav button.on{background:#2b3a5e;color:#fff;box-shadow:inset 0 -.6vh 0 var(--gol
       <div class="team o" id="to"><div class="nm" id="ton">Orange</div><div class="sc" id="tos">0</div></div>
     </div>
     <div class="rankbar" id="rankbar"></div>
-    <div class="cards"><div class="col b" id="cb"></div><div class="col o" id="co"></div></div>
+    <div class="live-mid"><div class="cards"><div class="col b" id="cb"></div><div class="col o" id="co"></div></div></div>
+    <div class="trend" id="trend"></div>
+    <div class="tlpanel">
+      <div class="rp-phead"><h2>Match Timeline <small id="tl-sub" style="font-size:0.72rem;color:var(--dim);text-transform:none;letter-spacing:0;font-weight:600"></small></h2><div class="tl-legend" id="tl-legend"></div></div>
+      <svg id="tl-svg"></svg>
+    </div>
   </section>
 
   <section class="view idle" id="v-session">
@@ -371,7 +422,7 @@ function fmtDelta(x){ return (x >= 0 ? "+" : "") + Number(x).toFixed(2); }
 
 function setView(v){
   view = v;
-  ["live","overview","session","last","replay","opps","playstyle"].forEach(function(n){ $("v-" + n).classList.toggle("on", n === v); }); if (v === "replay" && typeof rpData !== "undefined" && rpData) setTimeout(function(){ drawHeatmap(rpData); }, 25); if (v === "playstyle" && typeof loadPlaystyle === "function") loadPlaystyle();
+  ["live","overview","session","last","replay","opps","playstyle"].forEach(function(n){ $("v-" + n).classList.toggle("on", n === v); }); if (v === "replay" && typeof rpData !== "undefined" && rpData) setTimeout(function(){ drawHeatmap(rpData); }, 25); if (v === "playstyle" && typeof loadPlaystyle === "function") loadPlaystyle(); if (v === "live" && state) setTimeout(function(){ drawTimeline(state); }, 25);
   Array.prototype.forEach.call($("nav").children, function(b){ b.classList.toggle("on", b.getAttribute("data-v") === v); });
 }
 
@@ -444,7 +495,166 @@ function renderLive(d){
   var ps = d.players || [];
   $("cb").innerHTML = ps.filter(function(p){ return p.team === 0; }).map(function(p){ return card(p, d); }).join("");
   $("co").innerHTML = ps.filter(function(p){ return p.team === 1; }).map(function(p){ return card(p, d); }).join("");
+  var tl = d.timeline || {}, sub = $("tl-sub");
+  if (sub) sub.textContent = tl.ended ? "· last match" + (tl.overtime ? " (overtime)" : "") : (d.in_match ? "" : "");
+  if (view === "live") drawTimeline(d); else drawTimeline.pending = true;
 }
+
+
+/* ---------------- live: W/L trend strip + match timeline chart */
+function renderTrend(d){
+  var el = $("trend"); if (!el) return;
+  var rc = d.recent || {}, ms = (rc.matches || []).slice(-15);
+  var chips = ms.map(function(m, i){
+    var r = m.result === "W" ? "W" : "L";
+    return '<div class="tchip ' + r + (m.completed === false ? " unf" : "") + (i === ms.length - 1 ? " newest" : "") + '" title="' + esc((m.start || "") + " " + (m.playlist || "")) + '"><span class="tr">' + r + '</span><span class="ts">' + esc(m.score || "") + '</span></div>';
+  }).join("");
+  var w = rc.wins || 0, l = rc.losses || 0;
+  var st = rc.streak, sh = "";
+  if (st && st.count) sh = '<span class="streak ' + st.result + '">' + st.count + " " + (st.result === "W" ? (st.count > 1 ? "wins" : "win") : (st.count > 1 ? "losses" : "loss")) + ' in a row</span>';
+  el.innerHTML = '<h2>Last ' + (ms.length || 15) + ' &middot; oldest &rarr; newest</h2><div class="chips">' + (chips || '<span class="empty" style="font-size:0.8rem">No logged matches yet</span>') + '</div>' +
+    '<span class="tally"><span class="w">' + w + 'W</span> &ndash; <span class="l">' + l + 'L</span></span>' + sh;
+}
+
+function tlFmt(sec){ sec = Math.max(0, Math.round(sec)); return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0"); }
+function tlEsc(s){ return esc(s); }
+
+function drawTimeline(d){
+  var svg = $("tl-svg"); if (!svg) return;
+  var W = svg.clientWidth, H = svg.clientHeight;
+  if (!W || !H) return;
+  var tl = d.timeline || {};
+  var evs = tl.events || [];
+  var reg = tl.regulation || 300;
+  var elapsed = tl.elapsed || 0;
+  var end = Math.max(reg, tl.duration || 0, elapsed);
+  if (end > reg) end = Math.max(end, reg + 30); // a little room in overtime
+  var fs = Math.max(9, Math.min(16, H / 13));
+  var L = fs * 2.2, R = fs * 1.2, T = fs * 1.9, B = fs * 2.0;
+  var pw = W - L - R, ph = H - T - B;
+  var X = function(t){ return L + Math.max(0, Math.min(end, t)) / end * pw; };
+  var kinds = ["goal", "demo", "shot", "save"];
+  var cum = {};
+  kinds.forEach(function(k){ cum[k] = [[], []]; });
+  var cnt = {};
+  kinds.forEach(function(k){ cnt[k] = [0, 0]; });
+  var sorted = evs.slice().sort(function(a, b){ return a.t - b.t || a.seq - b.seq; });
+  sorted.forEach(function(e){
+    if (!cum[e.kind] || (e.team !== 0 && e.team !== 1)) return;
+    cnt[e.kind][e.team]++;
+    cum[e.kind][e.team].push([e.t, cnt[e.kind][e.team]]);
+  });
+  var ymax = 1;
+  ["goal", "demo"].forEach(function(k){ ymax = Math.max(ymax, cnt[k][0], cnt[k][1]); });
+  ymax = Math.max(3, ymax + (ymax < 4 ? 0 : 1));
+  var Y = function(v){ return T + ph - v / ymax * ph; };
+  var col = ["#2f8cff", "#ff8a1f"];
+  var colL = ["#8fc0ff", "#ffc48a"];
+  var s = [];
+  s.push('<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif">');
+  // overtime shading
+  if (end > reg) {
+    s.push('<rect x="' + X(reg).toFixed(1) + '" y="' + T + '" width="' + (X(end) - X(reg)).toFixed(1) + '" height="' + ph + '" fill="#ffd54f" opacity="0.08"/>');
+    s.push('<text x="' + ((X(reg) + X(end)) / 2).toFixed(1) + '" y="' + (T - fs * 0.5).toFixed(1) + '" fill="#ffd54f" font-size="' + (fs * 0.85).toFixed(1) + '" font-weight="800" text-anchor="middle">OT</text>');
+  }
+  // y grid
+  var step = ymax <= 6 ? 1 : 2;
+  for (var v = 0; v <= ymax; v += step) {
+    var y = Y(v).toFixed(1);
+    s.push('<line x1="' + L + '" y1="' + y + '" x2="' + (W - R) + '" y2="' + y + '" stroke="#222a40" stroke-width="1"/>');
+    s.push('<text x="' + (L - fs * 0.5).toFixed(1) + '" y="' + (Y(v) + fs * 0.35).toFixed(1) + '" fill="#93a0b8" font-size="' + (fs * 0.85).toFixed(1) + '" text-anchor="end">' + v + '</text>');
+  }
+  // x ticks: elapsed match time
+  var tickStep = end > 480 ? 120 : 60;
+  for (var t = 0; t <= Math.min(end, reg); t += tickStep) {
+    var x = X(t);
+    s.push('<line x1="' + x.toFixed(1) + '" y1="' + T + '" x2="' + x.toFixed(1) + '" y2="' + (T + ph) + '" stroke="#1b2236" stroke-width="1"/>');
+    s.push('<text x="' + x.toFixed(1) + '" y="' + (T + ph + fs * 1.25).toFixed(1) + '" fill="#93a0b8" font-size="' + (fs * 0.85).toFixed(1) + '" text-anchor="middle">' + tlFmt(t) + '</text>');
+  }
+  if (end > reg + 20) {
+    var xe = X(end);
+    s.push('<text x="' + xe.toFixed(1) + '" y="' + (T + ph + fs * 1.25).toFixed(1) + '" fill="#ffd54f" font-size="' + (fs * 0.85).toFixed(1) + '" text-anchor="middle">+' + tlFmt(end - reg) + '</text>');
+  }
+  function stepPath(pts, last){
+    var p = 'M' + X(0).toFixed(1) + ' ' + Y(0).toFixed(1);
+    var cv = 0;
+    pts.forEach(function(q){
+      p += ' H' + X(q[0]).toFixed(1) + ' V' + Y(q[1]).toFixed(1);
+      cv = q[1];
+    });
+    p += ' H' + X(last).toFixed(1);
+    return p;
+  }
+  var lastT = tl.ended ? end : Math.max(elapsed, sorted.length ? sorted[sorted.length - 1].t : 0);
+  // demos: lighter dashed step lines
+  [0, 1].forEach(function(tm){
+    if (!cum.demo[tm].length) return;
+    s.push('<path d="' + stepPath(cum.demo[tm], lastT) + '" fill="none" stroke="' + colL[tm] + '" stroke-width="' + (fs * 0.2).toFixed(1) + '" stroke-dasharray="' + (fs * 0.5).toFixed(1) + ' ' + (fs * 0.35).toFixed(1) + '" opacity="0.85" stroke-linejoin="round"/>');
+  });
+  // goals: solid step lines
+  [0, 1].forEach(function(tm){
+    s.push('<path d="' + stepPath(cum.goal[tm], lastT) + '" fill="none" stroke="' + col[tm] + '" stroke-width="' + (fs * 0.34).toFixed(1) + '" stroke-linejoin="round" stroke-linecap="round"/>');
+  });
+  // goal markers with scorer labels
+  var gcount = [0, 0];
+  var lastLblX = [-1e9, -1e9];
+  sorted.forEach(function(e){
+    if (e.kind !== "goal" || (e.team !== 0 && e.team !== 1)) return;
+    gcount[e.team]++;
+    var x = X(e.t), y = Y(gcount[e.team]);
+    s.push('<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + (fs * 0.42).toFixed(1) + '" fill="' + col[e.team] + '" stroke="#07090f" stroke-width="' + (fs * 0.16).toFixed(1) + '"/>');
+    var nm = e.own_goal ? "OG " + (e.last_touch || "") : (e.player || "");
+    if (nm.length > 12) nm = nm.slice(0, 11) + "…";
+    if (x - lastLblX[e.team] > fs * 4.5) {
+      var ly = e.team === 0 ? y - fs * 0.75 : y + fs * 1.35;
+      if (e.team === 0 && ly < T + fs * 0.6) ly = y + fs * 1.35;
+      s.push('<text x="' + (x + fs * 0.5).toFixed(1) + '" y="' + ly.toFixed(1) + '" fill="' + colL[e.team] + '" font-size="' + (fs * 0.8).toFixed(1) + '" font-weight="700">' + tlEsc(nm) + '</text>');
+      lastLblX[e.team] = x;
+    }
+  });
+  // shots / saves as small markers in two lanes under the plot
+  var laneY = [T + ph + fs * 0.0, 0];
+  var base = T + ph;
+  sorted.forEach(function(e){
+    if ((e.team !== 0 && e.team !== 1)) return;
+    var x = X(e.t);
+    if (e.kind === "shot") {
+      var yy = base - fs * 0.55 - (e.team === 1 ? fs * 0.0 : 0);
+      var sz = fs * 0.32;
+      yy = e.team === 0 ? base - fs * 1.25 : base - fs * 0.45;
+      s.push('<path d="M' + x.toFixed(1) + ' ' + (yy - sz).toFixed(1) + ' L' + (x + sz).toFixed(1) + ' ' + yy.toFixed(1) + ' L' + x.toFixed(1) + ' ' + (yy + sz).toFixed(1) + ' L' + (x - sz).toFixed(1) + ' ' + yy.toFixed(1) + ' Z" fill="' + col[e.team] + '" opacity="0.55"/>');
+    } else if (e.kind === "save") {
+      var ys = e.team === 0 ? base - fs * 1.25 : base - fs * 0.45;
+      s.push('<rect x="' + (x - fs * 0.3).toFixed(1) + '" y="' + (ys - fs * 0.3).toFixed(1) + '" width="' + (fs * 0.6).toFixed(1) + '" height="' + (fs * 0.6).toFixed(1) + '" fill="' + (e.epic ? "#c58bff" : "#3ddc84") + '" stroke="#07090f" stroke-width="1" transform="rotate(45 ' + x.toFixed(1) + ' ' + ys.toFixed(1) + ')"/>');
+    } else if (e.kind === "demo") {
+      var q = cum.demo[e.team].filter(function(p){ return p[0] <= e.t; });
+      var yd = Y(q.length ? q[q.length - 1][1] : 0);
+      s.push('<path d="M' + (x - fs * 0.32).toFixed(1) + ' ' + (yd - fs * 0.32).toFixed(1) + ' l' + (fs * 0.64).toFixed(1) + ' ' + (fs * 0.64).toFixed(1) + ' M' + (x + fs * 0.32).toFixed(1) + ' ' + (yd - fs * 0.32).toFixed(1) + ' l' + (-fs * 0.64).toFixed(1) + ' ' + (fs * 0.64).toFixed(1) + '" stroke="' + colL[e.team] + '" stroke-width="' + (fs * 0.16).toFixed(1) + '"/>');
+    }
+  });
+  // current time cursor
+  if (tl.available !== false && !tl.ended) {
+    var xc = X(elapsed);
+    s.push('<line x1="' + xc.toFixed(1) + '" y1="' + (T - fs * 0.2).toFixed(1) + '" x2="' + xc.toFixed(1) + '" y2="' + (T + ph) + '" stroke="#f4f6fb" stroke-width="1.5" opacity="0.7"/>');
+  }
+  if (!sorted.length) {
+    s.push('<text x="' + (L + pw / 2).toFixed(1) + '" y="' + (T + ph / 2).toFixed(1) + '" fill="#93a0b8" font-size="' + (fs * 1.05).toFixed(1) + '" text-anchor="middle">' + (tl.available === false ? "Timeline starts with the next match" : "No goals, demos, shots or saves yet") + '</text>');
+  }
+  s.push('</svg>');
+  svg.innerHTML = s.join("");
+  var lg = $("tl-legend");
+  if (lg) {
+    var tn = tl.teams || {};
+    lg.innerHTML = '<span style="color:' + col[0] + '"><i></i>' + tlEsc(tn["0"] || "Blue") + ' goals <b class="cnt">' + cnt.goal[0] + '</b></span>' +
+      '<span style="color:' + col[1] + '"><i></i>' + tlEsc(tn["1"] || "Orange") + ' goals <b class="cnt">' + cnt.goal[1] + '</b></span>' +
+      '<span style="color:' + colL[0] + '"><i class="dash"></i>demos <b class="cnt">' + cnt.demo[0] + '</b></span>' +
+      '<span style="color:' + colL[1] + '"><i class="dash"></i>demos <b class="cnt">' + cnt.demo[1] + '</b></span>' +
+      '<span>&#9670; shots <b class="cnt">' + cnt.shot[0] + '&ndash;' + cnt.shot[1] + '</b></span>' +
+      '<span style="color:#3ddc84">&#9670; saves <b class="cnt">' + cnt.save[0] + '&ndash;' + cnt.save[1] + '</b></span>' +
+      (tl.ended ? '<span style="color:var(--gold)">final</span>' : '');
+  }
+}
+window.addEventListener("resize", function(){ if (state) drawTimeline(state); });
 
 /* ---------------- last match card */
 function lastCardHTML(s, withClock){
@@ -637,7 +847,7 @@ function render(d){
   if (!live && lastMatchFlag && !forced) setView("session");
   if (!lastMatchFlag && !live && !forced && view === "live") setView("session");
   lastMatchFlag = live;
-  renderLive(d); renderSession(d); renderLast(d); renderOpps(d); renderOverview(d); if (d.replays_meta) { var sig = d.replays_meta.count + ":" + d.replays_meta.latest_id; if (sig !== rpLastSig) { rpLastSig = sig; rpIdx = 0; loadReplays(true); } }
+  renderLive(d); renderTrend(d); renderSession(d); renderLast(d); renderOpps(d); renderOverview(d); if (d.replays_meta) { var sig = d.replays_meta.count + ":" + d.replays_meta.latest_id; if (sig !== rpLastSig) { rpLastSig = sig; rpIdx = 0; loadReplays(true); } }
   rotateOnState(live);
   $("topl").innerHTML = live ? "<b>LIVE</b>" : (d.connected ? "Between matches" : "Rocket League not running");
   var dot = $("cdot");

@@ -273,6 +273,8 @@ class Logger:
         self.match = None
 
     def close_match(self, reason):
+        if not str(reason).startswith("new match"):
+            tl_close(reason)
         if self.match and not self.match.ended:
             self.match.ended = True
             self.match.summary(reason)
@@ -296,6 +298,13 @@ class Logger:
                 live_event(ev, d)
         except Exception as e:
             log(f"live update error: {e!r}")
+        try:
+            if ev == "UpdateState":
+                tl_state(d)
+            elif ev != "UpdateStateSnapshot":
+                tl_event(ev, d)
+        except Exception as e:
+            log(f"timeline error: {e!r}")
         guid = d.get("MatchGuid")
         ts = now()
         tstr = ts.strftime("%H:%M:%S")
@@ -365,6 +374,218 @@ class Logger:
         elif ev == "MatchDestroyed":
             if self.match is not None and not m.ended:
                 self.close_match("left match (MatchDestroyed)")
+
+# ---------------------------------------------------------------- live match timeline (kiosk Live chart)
+# Timestamped events of the current match (goals, demos, shots, saves, assists) on the match clock.
+# After MatchEnded the finished timeline stays available until the next match starts.
+TL_LOCK = threading.Lock()
+TL_KINDS = ("goal", "demo", "shot", "save", "assist")
+
+def _tl_new():
+    return {"guid": None, "started": None, "ended": False, "end_reason": None, "winner": None,
+            "regulation": 300, "clock": None, "overtime": False, "elapsed": 0.0, "ot_elapsed": 0.0,
+            "teams": {0: "Blue", 1: "Orange"}, "score": [0, 0], "players": {}, "events": [], "seq": 0,
+            "last_save": {}}
+
+TL = _tl_new()
+TL_HAVE = [False]   # a match timeline exists (current or last finished)
+
+def _tl_elapsed_locked():
+    if TL["ended"]:
+        return TL["elapsed"]
+    c = TL["clock"]
+    if c is None:
+        return TL["elapsed"]
+    if TL["overtime"]:
+        e = TL["regulation"] + max(0.0, float(c))
+    else:
+        e = max(0.0, TL["regulation"] - float(c))
+    return max(e, TL["elapsed"])
+
+def tl_start(guid):
+    global TL
+    with TL_LOCK:
+        TL = _tl_new()
+        TL["guid"] = guid or None
+        TL["started"] = now().isoformat(timespec="seconds")
+        TL_HAVE[0] = True
+
+def tl_clock(clock, overtime, guid=None):
+    """Track the match clock (regulation counts down from 300, overtime counts up from 0)."""
+    if clock is None:
+        return
+    if not TL_HAVE[0]:
+        tl_start(guid)
+    with TL_LOCK:
+        if TL["ended"]:
+            return
+        if guid and not TL["guid"]:
+            TL["guid"] = guid
+        try:
+            c = float(clock)
+        except (TypeError, ValueError):
+            return
+        if overtime:
+            # the clock can reset to 0 right at the end of an overtime match; keep the last value then
+            if c <= 0 and TL["ot_elapsed"] > 0:
+                TL["overtime"] = True
+                return
+            TL["overtime"] = True
+            TL["ot_elapsed"] = max(TL["ot_elapsed"], c)
+            TL["clock"] = c
+            TL["elapsed"] = max(TL["elapsed"], TL["regulation"] + c)
+        else:
+            if TL["overtime"]:
+                return
+            if c > TL["regulation"]:
+                TL["regulation"] = int(c)
+            TL["clock"] = c
+            TL["elapsed"] = max(TL["elapsed"], TL["regulation"] - c)
+
+def tl_state(d):
+    game = d.get("Game") or {}
+    guid = d.get("MatchGuid")
+    if not TL_HAVE[0]:
+        tl_start(guid)
+    elif guid and TL["guid"] and guid != TL["guid"]:
+        tl_start(guid)
+    with TL_LOCK:
+        if guid and not TL["guid"]:
+            TL["guid"] = guid
+        for t in game.get("Teams") or []:
+            tn = t.get("TeamNum")
+            if tn in (0, 1):
+                TL["teams"][tn] = t.get("Name") or TEAM.get(tn)
+                if not TL["ended"] and "Score" in t:
+                    TL["score"][tn] = t["Score"]
+        for p in d.get("Players") or []:
+            if p.get("Name") and p.get("TeamNum") in (0, 1):
+                TL["players"][p["Name"]] = p["TeamNum"]
+    if "TimeSeconds" in game:
+        tl_clock(game.get("TimeSeconds"), game.get("bOvertime"), guid)
+
+def _tl_team_of(name, fallback=None):
+    if name and name in TL["players"]:
+        return TL["players"][name]
+    return fallback
+
+def _tl_add(kind, team, player, victim=None, victim_team=None, extra=None):
+    if team not in (0, 1):
+        return
+    TL["seq"] += 1
+    ev = {"seq": TL["seq"], "t": round(_tl_elapsed_locked(), 1), "clock": TL["clock"], "ot": bool(TL["overtime"]),
+          "wall": now().isoformat(timespec="milliseconds"), "kind": kind, "team": team, "player": player}
+    if victim:
+        ev["victim"] = victim
+        ev["victim_team"] = victim_team
+    if extra:
+        ev.update(extra)
+    TL["events"].append(ev)
+
+def tl_event(ev, d):
+    guid = d.get("MatchGuid")
+    if ev == "MatchCreated":
+        tl_start(guid)
+        return
+    if ev == "ClockUpdatedSeconds":
+        tl_clock(d.get("TimeSeconds"), d.get("bOvertime"), guid)
+        return
+    if not TL_HAVE[0]:
+        if ev in ("MatchDestroyed", "PodiumStart", "MatchEnded"):
+            return
+        tl_start(guid)
+    with TL_LOCK:
+        if guid and not TL["guid"]:
+            TL["guid"] = guid
+        if ev == "PlayerJoined":
+            return
+        if TL["ended"] and ev != "MatchEnded":
+            if ev == "MatchDestroyed":
+                return
+            return
+        if ev == "GoalScored":
+            if not _is_valid_goal(d):
+                return
+            sc = d.get("Scorer") or {}
+            lt_name, lt_team, own_goal = _goal_last_touch(d)
+            team = sc.get("TeamNum")
+            extra = {"speed": round(float(d.get("GoalSpeed") or 0) * 0.036, 1)}  # km/h
+            if own_goal:
+                extra["own_goal"] = True
+                extra["last_touch"] = lt_name
+            a = pname(d.get("Assister"))
+            if a:
+                extra["assister"] = a
+            _tl_add("goal", team, pname(sc), extra=extra)
+            if team in (0, 1):
+                TL["score"][team] = TL["score"][team] + 1
+        elif ev == "StatfeedEvent":
+            name = (d.get("EventName") or "").lower()
+            main = d.get("MainTarget") or {}
+            sec = d.get("SecondaryTarget") or {}
+            mn = pname(main)
+            mt = main.get("TeamNum") if main.get("TeamNum") in (0, 1) else _tl_team_of(mn)
+            if name.startswith("demol"):
+                st = sec.get("TeamNum") if sec.get("TeamNum") in (0, 1) else _tl_team_of(pname(sec))
+                _tl_add("demo", mt, mn, pname(sec), st)
+            elif name == "shot":
+                _tl_add("shot", mt, mn)
+            elif name in ("save", "epicsave"):
+                el = _tl_elapsed_locked()
+                prev = TL["last_save"].get(mn)
+                if name == "save" and prev is not None and abs(el - prev) <= 2.0:
+                    return  # EpicSave already recorded for this save
+                TL["last_save"][mn] = el
+                _tl_add("save", mt, mn, extra={"epic": True} if name == "epicsave" else None)
+            elif name == "assist":
+                _tl_add("assist", mt, mn)
+        elif ev == "MatchEnded":
+            TL["elapsed"] = _tl_elapsed_locked()
+            TL["ended"] = True
+            TL["end_reason"] = "MatchEnded"
+            w = d.get("WinnerTeamNum")
+            TL["winner"] = w if w in (0, 1) else None
+        elif ev == "MatchDestroyed":
+            if not TL["ended"]:
+                TL["elapsed"] = _tl_elapsed_locked()
+                TL["ended"] = True
+                TL["end_reason"] = "left match"
+
+def tl_close(reason):
+    with TL_LOCK:
+        if TL_HAVE[0] and not TL["ended"]:
+            TL["elapsed"] = _tl_elapsed_locked()
+            TL["ended"] = True
+            TL["end_reason"] = reason
+
+def timeline_snapshot():
+    with TL_LOCK:
+        if not TL_HAVE[0]:
+            return {"available": False, "events": [], "elapsed": 0, "regulation": 300, "overtime": False,
+                    "ended": False, "totals": {k: [0, 0] for k in TL_KINDS}}
+        totals = {k: [0, 0] for k in TL_KINDS}
+        for e in TL["events"]:
+            if e["kind"] in totals and e["team"] in (0, 1):
+                totals[e["kind"]][e["team"]] += 1
+        elapsed = _tl_elapsed_locked()
+        end = max(float(TL["regulation"]), elapsed, TL["regulation"] + TL["ot_elapsed"])
+        return {
+            "available": True,
+            "guid": TL["guid"],
+            "started": TL["started"],
+            "ended": TL["ended"],
+            "end_reason": TL["end_reason"],
+            "winner": TL["winner"],
+            "regulation": TL["regulation"],
+            "clock": TL["clock"],
+            "overtime": TL["overtime"],
+            "elapsed": round(elapsed, 1),
+            "duration": round(end, 1),
+            "teams": {"0": TL["teams"][0], "1": TL["teams"][1]},
+            "score": list(TL["score"]),
+            "totals": totals,
+            "events": [dict(e) for e in TL["events"]],
+        }
 
 # ---------------------------------------------------------------- rank / creator enrichment
 REPLAY = False
@@ -493,11 +714,49 @@ def last_summary():
     except OSError:
         return None
 
+# ---------------------------------------------------------------- recent results (kiosk Live W/L trend strip)
+_RECENT_CACHE = {"sig": None, "data": None}
+_RECENT_LOCK = threading.Lock()
+
+def recent_results(n=15):
+    """Last n logged matches with a result for the local player, oldest first, plus W-L tally and current streak."""
+    sig = _h2h_sig()
+    with _RECENT_LOCK:
+        if _RECENT_CACHE["sig"] == sig and _RECENT_CACHE["data"] is not None:
+            return _RECENT_CACHE["data"]
+    try:
+        ms = [m for m in rl_kiosk_data.collect_matches(OUT) if m.get("result") in ("W", "L")]
+    except Exception as e:
+        log(f"recent results error: {e!r}")
+        return _RECENT_CACHE["data"] or {"matches": [], "wins": 0, "losses": 0, "streak": None}
+    out = []
+    for m in ms[-n:]:
+        gf, ga = rl_kiosk_data._my_score(m)
+        out.append({"start": m["start"], "time": m.get("time"), "result": m["result"],
+                    "score": f"{gf}\u2013{ga}", "gf": gf, "ga": ga,
+                    "playlist": m.get("playlist"), "completed": m.get("completed")})
+    wins = sum(1 for m in out if m["result"] == "W")
+    streak = None
+    if out:
+        k = out[-1]["result"]
+        c = 0
+        for m in reversed(out):
+            if m["result"] != k:
+                break
+            c += 1
+        streak = {"result": k, "count": c}
+    data = {"matches": out, "wins": wins, "losses": len(out) - wins, "streak": streak, "total_logged": len(ms)}
+    with _RECENT_LOCK:
+        _RECENT_CACHE.update(sig=sig, data=data)
+    return data
+
 def live_snapshot():
     with LIVE_LOCK:
         d = json.loads(json.dumps(LIVE))
     d["me"] = {"names": sorted(ME_NAMES), "display": ME_DISPLAY}
     d["last_summary"] = last_summary()
+    d["timeline"] = timeline_snapshot()
+    d["recent"] = recent_results()
     d["server_time"] = now().isoformat(timespec="seconds")
     d["arena_name"] = rl_kiosk_data.arena_name(d.get("arena"))
     pl = d.get("playlist")
@@ -797,6 +1056,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_response(404); self.end_headers(); return
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers(); self.wfile.write(body)
+        elif path in ("/timeline", "/timeline/"):
+            body = json.dumps(timeline_snapshot(), ensure_ascii=False).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Cache-Control", "no-cache")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers(); self.wfile.write(body)
