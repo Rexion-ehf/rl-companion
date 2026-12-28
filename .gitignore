@@ -14,3 +14,10 @@ __pycache__/
 *.py[cod]
 *.bak-*
 .venv/
+replay_players_cache.json
+tts_cache/
+tts-models/
+.tts-venv/
+sounds/*.wav
+sounds/*.mp3
+sounds/*.ogg

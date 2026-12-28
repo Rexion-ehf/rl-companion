@@ -206,3 +206,8 @@ MIT — see [LICENSE](LICENSE).
   ```bash
   python3 -m unittest discover -s tests -v
   ```
+
+## Audio & Custom Demo Sounds
+
+- **Demo announcer clips:** served from sounds/ (or a custom directory via RL_SOUNDS_DIR / sounds_dir in config.json). Drop in your own .wav files named annihilated.wav, denied.wav, dominated.wav, double_kill.wav, triple_kill.wav, rampage.wav, and humiliation.wav to override defaults. Mute with ?sound=0 or the top-bar **SFX** toggle.
+- **End-of-match voice debrief:** served from GET /tts using optional user-space Piper TTS (RL_PIPER_BIN, RL_PIPER_MODEL), falling back to browser speechSynthesis. Disable with ?voice=0 or the top-bar **VOICE** toggle.

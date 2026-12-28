@@ -280,7 +280,7 @@ nav button.on{background:#2b3a5e;color:#fff;box-shadow:inset 0 -.6vh 0 var(--gol
 .tl-legend i.dash{border-top-style:dashed;border-top-width:.3vh;opacity:.8}
 .tl-legend b.mk{display:inline-block;width:.9rem;text-align:center;font-size:0.8rem}
 .tl-legend .cnt{color:var(--txt)}
-#tl-svg{flex:1;min-height:0;width:100%;display:block}
+#tl-svg,#lm-tl-svg,.tlpanel>svg{flex:1 1 0;min-height:0;width:100%;height:100%;display:block}
 @media (max-height:520px){
  #v-live .score{height:16vh} #v-live .team .sc{font-size:4.4rem}
  .trend{min-height:5.6vh;padding:.3vh 1vw} .tchip .ts{font-size:0.72rem}
@@ -302,7 +302,7 @@ nav button.on{background:#2b3a5e;color:#fff;box-shadow:inset 0 -.6vh 0 var(--gol
 #v-live .stats{font-size:0.7rem;gap:.45vw;flex-wrap:nowrap;white-space:nowrap}
 #v-live .badge{font-size:0.58rem;padding:.05vh .35vw}
 #v-live .pc .badge.rk, #v-live .pc .badge.cr{display:none}
-#v-live .cards.many .badge.h2{display:none}
+/* keep h2h badge visible */
 #v-live .cards.many .pc .pn{font-size:0.9rem}
 #v-live .boost{height:.7vh;margin-top:.3vh}
 .trend{margin-bottom:.5vh}
@@ -580,12 +580,85 @@ button.oprow{appearance:none;border:0;font-family:inherit;color:inherit;text-ali
 .rp-gteam{min-height:1.6vh}
 .prow,.phead-row{grid-template-columns:minmax(0,1fr) 3vw 5.2vw 6vw minmax(0,0.95fr)}
 .prow .lr .lrs{min-width:2.6vw}
+
+/* ---------- v1.1.0: Live Air panel, 3D Replay viewer, Audio toggles, End-of-match callout */
+.airpanel{flex:1.15 1 0;min-height:0;background:var(--panel);border-radius:1.6vh;padding:.55vh .8vw .45vh;display:flex;flex-direction:column;overflow:hidden}
+.airpanel .rp-phead{margin-bottom:.25vh}
+.airpanel .rp-phead h2{font-size:0.78rem}
+.air-src{font-size:0.62rem;color:var(--dim);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.air-bars{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:space-evenly;gap:.35vh}
+.air-bars .rp-brow{gap:.4vw}
+.air-bars .rp-blbl{width:4.6vw;font-size:0.66rem;flex:none}
+.air-bars .rp-btrack{height:2.4vh;border-radius:.6vh}
+.air-bars .rp-seg{font-size:0.62rem;font-weight:800}
+.air-bars .rp-bsub{width:6.8vw;font-size:0.64rem;flex:none}
+.air-bars .rp-brow.hi-air .rp-blbl{color:#f0abfc;font-weight:900}
+.air-bars .rp-brow.hi-air .rp-btrack{height:2.9vh;box-shadow:0 0 0 1px rgba(232,121,249,.45)}
+.air-trend{display:flex;align-items:center;justify-content:space-between;gap:.5vw;font-size:0.64rem;color:var(--dim);background:var(--panel2);border-radius:.7vh;padding:.25vh .55vw;margin-top:.15vh}
+.air-trend b{color:#f0abfc}
+.air-trend .up{color:var(--win);font-weight:800}
+.air-trend .dn{color:var(--loss);font-weight:800}
+.badge.h2{max-width:14vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Top bar audio toggles */
+.aud-btn{appearance:none;border:0;background:var(--panel2);color:var(--dim);border-radius:.7vh;padding:.2vh .55vw;font-size:0.68rem;font-weight:800;cursor:pointer;margin-right:.35vw;touch-action:manipulation}
+.aud-btn.on{background:#1b3358;color:#9cc6ff}
+
+/* 3D Replay mode inside Replay tab */
+.rp-modes{display:flex;gap:.3vw;margin-right:.6vw;background:var(--panel2);padding:.2vh .25vw;border-radius:.9vh}
+.rp-modes .rp-btn{padding:.3vh .75vw;font-size:0.76rem;min-height:3.6vh}
+.rp-body-3d{flex:1;min-height:0;display:none;flex-direction:column;gap:.55vh;padding-bottom:.4vh}
+#v-replay.mode3d .rp-body{display:none}
+#v-replay.mode3d .rp-body-3d{display:flex}
+.rp3d-stage-wrap{flex:1;min-height:0;position:relative;background:#0a0e1a;border-radius:1.4vh;overflow:hidden;border:1px solid #1e2942}
+#rp3d-stage{width:100%;height:100%;touch-action:none}
+.rp3d-overlay-top{position:absolute;top:.6vh;left:.7vw;right:.7vw;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;gap:.6vw}
+.rp3d-cams,.rp3d-players{display:flex;flex-wrap:wrap;gap:.3vw;pointer-events:auto}
+.rp3d-pill{appearance:none;border:1px solid #2b3a5c;background:rgba(15,22,40,.85);color:var(--txt);border-radius:.7vh;padding:.35vh .65vw;font-size:0.68rem;font-weight:800;cursor:pointer;touch-action:manipulation}
+.rp3d-pill.on{background:#2563eb;border-color:#60a5fa;color:#fff}
+.rp3d-pill.me{border-color:#ffd54f;color:#ffd54f}
+.rp3d-pill.me.on{background:#524112;color:#ffd54f}
+.rp3d-pill.b{border-left:3px solid var(--blue)}
+.rp3d-pill.o{border-left:3px solid var(--orange)}
+.rp3d-pill.off{opacity:.38;text-decoration:line-through}
+.rp3d-status{position:absolute;bottom:.6vh;left:.8vw;font-size:0.68rem;color:#93a0b8;background:rgba(10,14,26,.78);padding:.2vh .55vw;border-radius:.6vh;pointer-events:none}
+.rp3d-bar{flex:0 0 auto;background:var(--panel);border-radius:1.3vh;padding:.55vh .8vw;display:flex;flex-direction:column;gap:.45vh}
+.rp3d-row{display:flex;align-items:center;gap:.55vw;flex-wrap:nowrap}
+.rp3d-play{appearance:none;border:0;background:var(--blue);color:#fff;font-weight:900;font-size:0.86rem;border-radius:.9vh;padding:.45vh 1vw;min-width:5.4vw;min-height:4.2vh;cursor:pointer;touch-action:manipulation}
+.rp3d-scrub-wrap{flex:1;min-width:0;position:relative;display:flex;align-items:center;height:3.6vh}
+#rp3d-scrub{width:100%;accent-color:#38bdf8;height:1.2vh;cursor:pointer;margin:0;position:relative;z-index:2}
+#rp3d-markers{position:absolute;left:0;right:0;top:0;bottom:0;pointer-events:none;z-index:1}
+.rp3d-mk{position:absolute;top:50%;transform:translate(-50%,-50%);width:.65vw;height:2.4vh;border-radius:.3vh;opacity:.9}
+.rp3d-mk.goal.b{background:#2f8cff}
+.rp3d-mk.goal.o{background:#ff8a1f}
+.rp3d-mk.demo{background:#facc15;width:.45vw;height:1.8vh}
+.rp3d-time{font-size:0.76rem;font-weight:800;font-variant-numeric:tabular-nums;color:var(--txt);min-width:7.2vw;text-align:right}
+.rp3d-grp{display:flex;align-items:center;gap:.25vw;font-size:0.66rem;color:var(--dim);font-weight:700}
+.rp3d-grp label{text-transform:uppercase;letter-spacing:.04em;margin-right:.15vw}
+.rp3d-sel{background:var(--panel2);color:var(--txt);border:1px solid #2b3a5c;border-radius:.6vh;padding:.3vh .45vw;font-size:0.7rem;font-weight:700}
+
+/* End-of-match full-screen weakness call-out overlay */
+#end-callout{position:fixed;inset:0;z-index:999;background:rgba(7,10,20,.93);display:none;flex-direction:column;align-items:center;justify-content:center;padding:3vh 5vw;text-align:center;backdrop-filter:blur(6px)}
+#end-callout.on{display:flex}
+.ec-res{font-size:3rem;font-weight:900;letter-spacing:.06em;margin-bottom:.6vh}
+.ec-res.W{color:var(--win)} .ec-res.L{color:var(--loss)}
+.ec-sub{font-size:1rem;color:var(--dim);font-weight:700;margin-bottom:2.2vh;text-transform:uppercase;letter-spacing:.08em}
+.ec-cards{display:flex;flex-direction:column;gap:1.3vh;width:min(82vw,860px)}
+.ec-card{border-radius:1.6vh;padding:1.5vh 2vw;text-align:left;background:var(--panel);border-left:.6vw solid #f59e0b}
+.ec-card.wk{border-left-color:#ff5c5c;background:#1f1522}
+.ec-card.pos{border-left-color:var(--win);background:#12251d}
+.ec-card .ec-k{font-size:0.74rem;font-weight:900;letter-spacing:.08em;text-transform:uppercase;margin-bottom:.4vh}
+.ec-card.wk .ec-k{color:#ff8a8a}
+.ec-card.pos .ec-k{color:var(--win)}
+.ec-card .ec-v{font-size:1.25rem;font-weight:800;line-height:1.3;color:#f4f7ff}
+.ec-hint{margin-top:2vh;font-size:0.78rem;color:var(--dim)}
+
 </style></head>
 <body>
 <div id="app">
   <div class="top">
     <div id="topl"></div>
-    <div class="conn"><span class="dot" id="cdot"></span><span id="ctxt"></span><span id="wall"></span></div>
+    <div class="conn"><button type="button" class="aud-btn on" id="btn-sfx" title="Toggle demo sounds">SFX</button><button type="button" class="aud-btn on" id="btn-voice" title="Toggle end-of-match voice">VOICE</button><span class="dot" id="cdot"></span><span id="ctxt"></span><span id="wall"></span></div>
   </div>
 
   <section class="view" id="v-live">
@@ -609,9 +682,10 @@ button.oprow{appearance:none;border:0;font-family:inherit;color:inherit;text-ali
           <div class="rp-phead"><h2>Events</h2><span id="ev-cnt" style="font-size:0.66rem;color:var(--dim)"></span></div>
           <div class="evlist" id="evlist"></div>
         </div>
-        <div class="bspanel">
-          <div class="rp-phead"><h2>Boost &amp; Touches</h2><span style="font-size:0.62rem;color:var(--dim)">used/collected estimated</span></div>
-          <div id="bstable"></div>
+        <div class="airpanel" id="live-air-panel">
+          <div class="rp-phead"><h2>Air &amp; Positioning <small style="color:#f0abfc;font-weight:800">You</small></h2><span class="air-src" id="live-air-src">–</span></div>
+          <div class="air-bars" id="live-air-bars"></div>
+          <div class="air-trend" id="live-air-trend"></div>
         </div>
       </div>
     </div>
@@ -664,6 +738,10 @@ button.oprow{appearance:none;border:0;font-family:inherit;color:inherit;text-ali
     <div class="rp-hdr">
       <div class="rp-title" id="rp-title"><span class="rp-meta">Loading replay analysis…</span></div>
       <div class="rp-nav">
+        <div class="rp-modes">
+          <button type="button" class="rp-btn on" id="rp-mode-2d">2D</button>
+          <button type="button" class="rp-btn" id="rp-mode-3d">3D Replay</button>
+        </div>
         <button class="rp-btn" id="rp-prev" title="Newer replay">&#9664;</button>
         <span class="rp-cnt" id="rp-cnt">–</span>
         <button class="rp-btn" id="rp-next" title="Older replay">&#9654;</button>
@@ -694,6 +772,63 @@ button.oprow{appearance:none;border:0;font-family:inherit;color:inherit;text-ali
         <div class="panel" style="flex:1;min-height:0;overflow:hidden">
           <div class="rp-phead"><h2>Boost &amp; Matchup</h2><span id="rp-vs-lbl" style="font-size:0.75rem;color:var(--dim)"></span></div>
           <div id="rp-cmp-wrap"></div>
+        </div>
+      </div>
+    </div>
+    <div class="rp-body-3d" id="rp-body-3d">
+      <div class="rp3d-stage-wrap">
+        <div id="rp3d-stage"></div>
+        <div class="rp3d-overlay-top">
+          <div class="rp3d-cams" id="rp3d-cams">
+            <button type="button" class="rp3d-pill on" data-cam="free">Free</button>
+            <button type="button" class="rp3d-pill" data-cam="top">Top</button>
+            <button type="button" class="rp3d-pill" data-cam="side">Side</button>
+            <button type="button" class="rp3d-pill" data-cam="behind">Behind Car</button>
+          </div>
+          <div class="rp3d-players" id="rp3d-players"></div>
+        </div>
+        <div class="rp3d-status" id="rp3d-status">Drag to orbit · pinch/scroll to zoom</div>
+      </div>
+      <div class="rp3d-bar">
+        <div class="rp3d-row">
+          <button type="button" class="rp3d-play" id="rp3d-play">&#9654; Play</button>
+          <div class="rp3d-scrub-wrap">
+            <div id="rp3d-markers"></div>
+            <input type="range" id="rp3d-scrub" min="0" max="1000" value="0">
+          </div>
+          <span class="rp3d-time" id="rp3d-time">0:00 / 0:00</span>
+        </div>
+        <div class="rp3d-row" style="justify-content:space-between;flex-wrap:wrap;gap:.4vw">
+          <div class="rp3d-grp"><label>Speed</label>
+            <button type="button" class="rp3d-pill" data-spd="0.5">0.5x</button>
+            <button type="button" class="rp3d-pill on" data-spd="1">1x</button>
+            <button type="button" class="rp3d-pill" data-spd="2">2x</button>
+            <button type="button" class="rp3d-pill" data-spd="4">4x</button>
+          </div>
+          <div class="rp3d-grp"><label>Trails</label>
+            <select class="rp3d-sel" id="rp3d-trail-mode">
+              <option value="off">Off</option>
+              <option value="ball" selected>Ball</option>
+              <option value="players">Players</option>
+              <option value="both">Ball + Players</option>
+            </select>
+            <select class="rp3d-sel" id="rp3d-trail-sec">
+              <option value="2">2s</option>
+              <option value="5" selected>5s</option>
+              <option value="15">15s</option>
+              <option value="0">Full</option>
+            </select>
+          </div>
+          <div class="rp3d-grp"><label>Heatmap</label>
+            <select class="rp3d-sel" id="rp3d-heat-mode">
+              <option value="off" selected>Off</option>
+              <option value="ball">Ball</option>
+              <option value="bmg">You</option>
+              <option value="all">All players</option>
+              <option value="blue">Blue team</option>
+              <option value="orange">Orange team</option>
+            </select>
+          </div>
         </div>
       </div>
     </div>
@@ -734,6 +869,7 @@ button.oprow{appearance:none;border:0;font-family:inherit;color:inherit;text-ali
   <span id="appver" class="appver" aria-label="RL Companion version"></span>
 </div>
 <div id="toast"><div class="k"></div><div class="s"></div></div>
+<div id="end-callout" role="dialog" aria-label="Match debrief"></div>
 <script>
 (function(){
 "use strict";
@@ -765,20 +901,28 @@ function setView(v){
 /* ---------------- live view */
 /* ---------------- head-to-head */
 function ord(n){ var v = n % 100, s = (v >= 11 && v <= 13) ? "th" : ({1:"st",2:"nd",3:"rd"}[n % 10] || "th"); return n + s; }
-function h2hOf(d, name){ return d.h2h && d.h2h.by_name ? d.h2h.by_name[name] : null; }
+function h2hOf(d, name){
+  if (!d || !d.h2h || !d.h2h.by_name || !name) return null;
+  return d.h2h.by_name[name] || d.h2h.by_name[String(name).toLowerCase()] || null;
+}
 function myTeamLive(d){ var me = (d.players || []).filter(function(p){ return ME[p.name]; })[0]; return me ? me.team : null; }
-/* live: history before this match -> "New" or "2nd meeting · 1–0" (meeting number includes the current match) */
 function h2hLiveChip(d, p){
   if (ME[p.name]) return "";
   var mt = myTeamLive(d), mate = mt != null && p.team === mt;
   var r = h2hOf(d, p.name);
-  if (mate) {
-    var w = r && r.with ? r.with.games : 0;
-    return w ? '<span class="badge h2 tm">Teammate ' + w + '&times; &middot; ' + r.with.wins + '&ndash;' + r.with.losses + '</span>' : '<span class="badge h2 tm new">New teammate</span>';
+  var srcs = (r && r.sources) ? r.sources : [];
+  var srcTag = (srcs.length === 1 && srcs[0] === "replays") ? " (replays)" : "";
+  var roleRec = r ? (mate ? r.with : r.vs) : null;
+  var otherRec = r ? (mate ? r.vs : r.with) : null;
+  var g = roleRec ? (roleRec.games || 0) : 0;
+  var og = otherRec ? (otherRec.games || 0) : 0;
+  if (!g && og) {
+    var oLast = (otherRec.last && otherRec.last.when) ? " &middot; " + esc(otherRec.last.when.split(" ").slice(0,2).join(" ")) : "";
+    return '<span class="badge h2' + (mate ? " tm" : "") + '">played ' + og + 'x ' + (mate ? "vs" : "mate") + srcTag + ' &middot; ' + otherRec.wins + '&ndash;' + otherRec.losses + oLast + '</span>';
   }
-  var v = r && r.vs ? r.vs.games : 0;
-  if (!v) return '<span class="badge h2 new">New</span>';
-  return '<span class="badge h2">' + ord(v + 1) + ' meeting &middot; ' + r.vs.wins + '&ndash;' + r.vs.losses + '</span>';
+  if (!g) return '<span class="badge h2' + (mate ? " tm" : "") + ' new">' + (mate ? "New mate" : "New") + '</span>';
+  var lastW = (roleRec.last && roleRec.last.when) ? " &middot; " + esc(roleRec.last.when.split(" ").slice(0,2).join(" ")) : "";
+  return '<span class="badge h2' + (mate ? " tm" : "") + '">played ' + g + 'x' + srcTag + ' &middot; ' + roleRec.wins + '&ndash;' + roleRec.losses + lastW + '</span>';
 }
 /* finished match: history includes this match */
 function h2hLastText(d, p, m){
@@ -802,11 +946,8 @@ function card(p, d){
     badges += '<span class="badge rk">' + esc(o.rank && o.rank !== "unknown" ? o.rank + (o.mmr != null ? " " + o.mmr : "") : "rank ?") + '</span>';
     if (o.creator) badges += '<span class="badge cr">CREATOR</span>';
   }
-  var b = p.boost;
-  var boost = (b == null) ? '<div class="boost none"></div>' : '<div class="boost"><i style="width:' + Math.max(0, Math.min(100, b)) + '%"></i></div>';
   return '<div class="pc' + (me ? " me" : "") + '"><div class="r1"><span class="pn">' + esc(p.name) + '</span>' + h2hLiveChip(d, p) + badges + '<span class="pts">' + (p.score || 0) + '</span></div>' +
-    '<div class="stats"><span>G <b>' + (p.goals || 0) + '</b></span><span>A <b>' + (p.assists || 0) + '</b></span><span>SV <b>' + (p.saves || 0) + '</b></span><span>SH <b>' + (p.shots || 0) + '</b></span><span>D <b>' + (p.demos || 0) + '</b></span>' +
-    (b == null ? "" : '<span>Boost <b>' + b + '</b></span>') + '</div>' + boost + '</div>';
+    '<div class="stats"><span>G <b>' + (p.goals || 0) + '</b></span><span>A <b>' + (p.assists || 0) + '</b></span><span>SV <b>' + (p.saves || 0) + '</b></span><span>SH <b>' + (p.shots || 0) + '</b></span><span>D <b>' + (p.demos || 0) + '</b></span></div></div>';
 }
 function renderLive(d){
   d = liveData();
@@ -1117,9 +1258,72 @@ function renderBoostStats(d, elId){
   }).join("");
   el.innerHTML = '<table class="bstable"><tr><th>Player</th><th>Avg</th><th>0 boost</th><th>Used</th><th>Coll.</th><th>Touch</th></tr>' + (rows || '<tr><td class="na" colspan="6">No boost data yet</td></tr>') + '</table>';
 }
+function renderLiveAir(d){
+  var el = $("live-air-bars"), srcEl = $("live-air-src"), trEl = $("live-air-trend");
+  if (!el) return;
+  var la = (state && state.live_air) || (d && d.live_air) || null;
+  if (!la || la.mode === "empty") {
+    if (srcEl) srcEl.textContent = la ? la.label : "No data";
+    el.innerHTML = '<div class="empty" style="font-size:0.74rem">Waiting for ball touches or analyzed replay…</div>';
+    if (trEl) trEl.innerHTML = "";
+    return;
+  }
+  if (srcEl) srcEl.textContent = la.label || "";
+  var air = la.air || {}, pos = la.positioning || {};
+  var ha = Number(air.pct_high_air || 0), lowA = Number(air.pct_low_air || 0), gr = Number(air.pct_ground || 0);
+  var rows = [];
+  // Air row (highlighted for High Air goal)
+  rows.push(
+    '<div class="rp-brow hi-air"><span class="rp-blbl">Air</span><div class="rp-btrack">' +
+      '<div class="rp-seg" style="width:' + gr.toFixed(1) + '%;background:#64748b">' + (gr >= 14 ? "Gnd " + Math.round(gr) + "%" : "") + '</div>' +
+      '<div class="rp-seg" style="width:' + lowA.toFixed(1) + '%;background:#38bdf8">' + (lowA >= 12 ? "Low " + Math.round(lowA) + "%" : (lowA >= 6 ? Math.round(lowA) + "%" : "")) + '</div>' +
+      '<div class="rp-seg" style="width:' + Math.max(ha, ha > 0 ? 4 : 0).toFixed(1) + '%;background:#e879f9;color:#12051c">' + (ha >= 6 ? "Hi " + ha.toFixed(1) + "%" : (ha > 0 ? ha.toFixed(0) + "%" : "")) + '</div>' +
+    '</div><span class="rp-bsub" style="color:#f0abfc;font-weight:900">Hi ' + ha.toFixed(1) + '%</span></div>'
+  );
+  // Thirds
+  rows.push(barRow("Thirds", [
+    {lbl:"Def", v:pos.pct_def_third, c:"#4fc3f7"},
+    {lbl:"Mid", v:pos.pct_mid_third, c:"#ffd54f"},
+    {lbl:"Off", v:pos.pct_off_third, c:"#ff8a1f"}
+  ], Math.round(pos.pct_def_third || 0) + "/" + Math.round(pos.pct_mid_third || 0) + "/" + Math.round(pos.pct_off_third || 0)));
+  // Halves
+  rows.push(barRow("Halves", [
+    {lbl:"Own", v:pos.pct_own_half, c:"#2f8cff", light:true},
+    {lbl:"Opp", v:pos.pct_opp_half, c:"#ff8a1f"}
+  ], Math.round(pos.pct_own_half || 0) + "% own"));
+  // Ball speed (live touches) or Speed (replay fallback)
+  if (la.ball_speed) {
+    var bs = la.ball_speed;
+    rows.push(barRow("Ball spd", [
+      {lbl:"Slow", v:bs.pct_slow, c:"#64748b", light:true},
+      {lbl:"Fast", v:bs.pct_fast, c:"#ffb300"},
+      {lbl:"Hard", v:bs.pct_hard, c:"#c58bff"}
+    ], (bs.avg_kmh || 0).toFixed(0) + " km/h"));
+  } else if (la.speed) {
+    var sp = la.speed;
+    rows.push(barRow("Speed", [
+      {lbl:"Slow", v:sp.pct_slow, c:"#64748b", light:true},
+      {lbl:"Boost", v:sp.pct_boost_speed, c:"#ffb300"},
+      {lbl:"Super", v:sp.pct_supersonic, c:"#c58bff"}
+    ], (sp.avg_kmh || 0).toFixed(0) + " km/h"));
+  }
+  el.innerHTML = rows.join("");
+  if (trEl) {
+    var tr = la.trend;
+    if (tr && tr.avg_high_air != null) {
+      var diff = ha - tr.avg_high_air;
+      var cls = diff >= 0 ? "up" : "dn";
+      var arrow = diff >= 0 ? "&#9650; +" : "&#9660; ";
+      trEl.innerHTML = '<span>High-air goal · last ' + tr.n + ' avg <b>' + tr.avg_high_air.toFixed(1) + '%</b> (best ' + tr.best_high_air.toFixed(1) + '%)</span>' +
+        '<span class="' + cls + '">' + arrow + Math.abs(diff).toFixed(1) + '%</span>';
+    } else {
+      trEl.innerHTML = '<span>High-air focus · crossbar height &ge; 642 UU</span>';
+    }
+  }
+}
 function renderLiveExtra(d){
   renderEvents(d);
-  renderBoostStats(d);
+  renderLiveAir(d);
 }
 
 
@@ -1444,7 +1648,7 @@ $("nav").addEventListener("click", function(e){
   forced = null; manualLive = b.getAttribute("data-v") === "live"; setView(b.getAttribute("data-v"));
 });
 var sx = null, sy = null;
-document.addEventListener("touchstart", function(e){ var t = e.changedTouches[0]; sx = t.clientX; sy = t.clientY; }, {passive:true});
+document.addEventListener("touchstart", function(e){ if (e.target && e.target.closest && e.target.closest("#rp3d-stage, #rp3d-scrub")) { sx = null; return; } var t = e.changedTouches[0]; sx = t.clientX; sy = t.clientY; }, {passive:true});
 document.addEventListener("touchend", function(e){
   if (sx == null) return;
   var t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy; sx = null;
@@ -1495,7 +1699,8 @@ function rotRestart(){ clearInterval(rotTimer); rotTimer = rotOn ? setInterval(r
 function rotateOnState(live){
   if (live && !rotWasLive && rotOn && !forced) setView("live");
   if (live && rotOn && !forced && !rotPaused() && view !== "live") setView("live");
-  if (!live && rotWasLive && rotOn && !forced) { rotRestart(); }
+  if (!live && rotWasLive && rotOn && !forced) { 
+rotRestart(); }
   rotWasLive = live;
   updateRotBtn();
 }
@@ -2128,7 +2333,7 @@ function renderLast(d){
     '<div class="res ' + res + '">' + (res === "W" ? "VICTORY" : res === "L" ? "DEFEAT" : "?") + '</div>' +
     '<div class="lsc"><span class="tsc b"><small>BLUE</small>' + m.score[0] + '</span><span style="color:var(--dim)">–</span><span class="tsc o"><small>ORANGE</small>' + m.score[1] + '</span></div>' +
     '<div class="info"><span class="h">Last match · ' + esc(m.time || "") + (m.start ? " · " + esc(String(m.start).slice(0, 10)) : "") + '</span><span class="m">' + meta.join(" · ") + '</span>' + rank + '<span class="tags">' + tags + '</span></div>' +
-    '<div class="side">' + (rid ? '<button class="rp-linkbtn" data-rid="' + esc(rid) + '" onclick="window._openReplay(this.dataset.rid)">Replay analysis &rarr;</button>' : '') +
+    '<div class="side">' + (rid ? '<button class="rp-linkbtn" data-rid="' + esc(rid) + '" onclick="window._openReplay(this.dataset.rid)">Replay 2D &rarr;</button><button class="rp-linkbtn" data-rid="' + esc(rid) + '" onclick="window._openReplay3D(this.dataset.rid)" style="margin-left:.35vw;background:#1e3a5f">3D Replay</button>' : '') +
     (rec ? '<button class="gobtn" data-hist="' + esc(rec.key || rec.guid) + '">Open in Live view</button>' : '') + '</div>';
   var ps = (hd && hd.players && hd.players.length) ? hd.players.map(function(p){ return {name: p.name, team: p.team === 1 ? "Orange" : "Blue", score: p.score, goals: p.goals, assists: p.assists, saves: p.saves, shots: p.shots, demos: p.demos, touches: p.touches}; }) : (m.players || []);
   var srt = function(a, b){ return (b.score || 0) - (a.score || 0); };
@@ -2311,6 +2516,252 @@ setView(forced || "session");
     if (++tries < 40) setTimeout(wait, 250);
   })();
 })();
+/* ---------------- v1.1.0: Demo SFX, End-of-Match Callout + TTS, and 3D Replay Controller */
+var sfxOn = params.get("sound") !== "0";
+var voiceOn = params.get("voice") !== "0";
+var lastSoundId = null, lastCalloutId = null, calloutTimer = null;
+
+function syncAudioBtns(){
+  if ($("btn-sfx")) $("btn-sfx").classList.toggle("on", sfxOn);
+  if ($("btn-voice")) $("btn-voice").classList.toggle("on", voiceOn);
+}
+syncAudioBtns();
+if ($("btn-sfx")) $("btn-sfx").addEventListener("click", function(){ sfxOn = !sfxOn; syncAudioBtns(); });
+if ($("btn-voice")) $("btn-voice").addEventListener("click", function(){ voiceOn = !voiceOn; syncAudioBtns(); });
+
+function playDemoClip(ev){
+  if (!sfxOn || !ev || !ev.clip) return;
+  try {
+    var a = new Audio("/sounds/" + encodeURIComponent(ev.clip) + ".wav");
+    a.volume = 0.95;
+    a.play().catch(function(){});
+  } catch (e) {}
+}
+
+function speakText(txt){
+  if (!voiceOn || !txt) return;
+  try {
+    var a = new Audio("/tts?text=" + encodeURIComponent(txt));
+    a.volume = 1.0;
+    a.play().catch(function(){
+      if (window.speechSynthesis) {
+        try {
+          var u = new SpeechSynthesisUtterance(txt);
+          u.lang = "en-US";
+          window.speechSynthesis.speak(u);
+        } catch (e2) {}
+      }
+    });
+  } catch (e) {}
+}
+
+function hideEndCallout(){
+  var el = $("end-callout");
+  if (el) el.classList.remove("on");
+  if (calloutTimer) { clearTimeout(calloutTimer); calloutTimer = null; }
+}
+if ($("end-callout")) $("end-callout").addEventListener("click", hideEndCallout);
+
+function showEndCallout(co){
+  var el = $("end-callout");
+  if (!el || !co) return;
+  var res = co.result || "";
+  var sc = co.score || [0, 0];
+  var resTxt = res === "W" ? "VICTORY" : (res === "L" ? "DEFEAT" : "MATCH OVER");
+  var wks = (co.weaknesses || []).map(function(w){
+    return '<div class="ec-card wk"><div class="ec-k">Focus / Weakness</div><div class="ec-v">' + esc(w) + '</div></div>';
+  }).join("");
+  var pos = co.positive ? '<div class="ec-card pos"><div class="ec-k">Positive</div><div class="ec-v">' + esc(co.positive) + '</div></div>' : "";
+  el.innerHTML =
+    '<div class="ec-res ' + esc(res) + '">' + resTxt + ' &middot; ' + sc[0] + '&ndash;' + sc[1] + '</div>' +
+    '<div class="ec-sub">Post-match coaching debrief (' + esc(co.source || "match") + ')</div>' +
+    '<div class="ec-cards">' + wks + pos + '</div>' +
+    '<div class="ec-hint">Tap anywhere to dismiss · auto-closes in 14s</div>';
+  el.classList.add("on");
+  if (typeof pauseRotate === "function") pauseRotate(16000);
+  if (calloutTimer) clearTimeout(calloutTimer);
+  calloutTimer = setTimeout(hideEndCallout, 14000);
+  if (co.speech_text) speakText(co.speech_text);
+}
+
+// Hook into render() for sound_event and end_callout
+var _origRender = render;
+render = function(d){
+  _origRender(d);
+  if (d && d.sound_event && d.sound_event.id !== lastSoundId) {
+    var firstLoad = (lastSoundId === null);
+    lastSoundId = d.sound_event.id;
+    var age = Date.now() - Number(d.sound_event.id);
+    if (!firstLoad || (age >= 0 && age < 10000)) {
+      playDemoClip(d.sound_event);
+    }
+  }
+  if (d && d.end_callout && d.end_callout.id !== lastCalloutId) {
+    var firstCo = (lastCalloutId === null);
+    lastCalloutId = d.end_callout.id;
+    var coAge = Date.now() - Number(d.end_callout.id);
+    if (!firstCo || (coAge >= 0 && coAge < 20000)) {
+      showEndCallout(d.end_callout);
+    }
+  }
+};
+
+// Preview end-of-match callout via ?test_callout=1
+if (params.get("test_callout") === "1") {
+  setTimeout(function(){
+    showEndCallout({
+      result: "L", score: [2, 3], source: "replay",
+      weaknesses: [
+        "Low high-air time (2.4% vs 4.2% avg) — challenge earlier in the air.",
+        "Too much time in defensive third (49%) — push up after clears."
+      ],
+      positive: "Solid defense with 3 saves.",
+      speech_text: ""
+    });
+  }, 600);
+}
+
+// 3D Replay Mode Controller (lazy-loads /static/replay3d.js)
+var rpMode = "2d";
+var rp3dViewer = null;
+var rp3dLoadedId = null;
+var rp3dLoading = false;
+
+function fmt3dTime(s){
+  s = Math.max(0, Math.round(s || 0));
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+
+function setReplayMode(mode){
+  rpMode = mode === "3d" ? "3d" : "2d";
+  var sec = $("v-replay");
+  if (sec) sec.classList.toggle("mode3d", rpMode === "3d");
+  if ($("rp-mode-2d")) $("rp-mode-2d").classList.toggle("on", rpMode === "2d");
+  if ($("rp-mode-3d")) $("rp-mode-3d").classList.toggle("on", rpMode === "3d");
+  if (rpMode === "3d") {
+    if (typeof pauseRotate === "function") pauseRotate(60000);
+    ensureReplay3D();
+  } else {
+    if (rp3dViewer) rp3dViewer.setPlaying(false);
+    if ($("rp3d-play")) $("rp3d-play").innerHTML = "&#9654; Play";
+    if (typeof rpData !== "undefined" && rpData) setTimeout(function(){ drawHeatmap(rpData); }, 30);
+  }
+}
+
+function ensureReplay3D(forceId){
+  var rid = forceId || (rpList && rpList[rpIdx] ? rpList[rpIdx].id : null);
+  if (!rid && state && state.replays_meta) rid = state.replays_meta.latest_id;
+  if (!rid) { if ($("rp3d-status")) $("rp3d-status").textContent = "No replay available"; return; }
+  if (rp3dViewer && rp3dLoadedId === rid) { setTimeout(function(){ rp3dViewer.resize(); }, 30); return; }
+  if (rp3dLoading) return;
+  rp3dLoading = true;
+  if ($("rp3d-status")) $("rp3d-status").textContent = "Loading 3D replay…";
+  Promise.all([
+    rp3dViewer ? Promise.resolve(null) : import("/static/replay3d.js"),
+    fetch("/replay3d?id=" + encodeURIComponent(rid)).then(function(r){ if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+  ]).then(function(res){
+    var mod = res[0], data = res[1];
+    if (!rp3dViewer && mod) {
+      rp3dViewer = new mod.Replay3DViewer($("rp3d-stage"));
+      rp3dViewer.onFrame = function(idx, t, dur){
+        var frac = data.frames.length > 1 ? idx / (data.frames.length - 1) : 0;
+        if ($("rp3d-scrub")) $("rp3d-scrub").value = String(Math.round(frac * 1000));
+        if ($("rp3d-time")) $("rp3d-time").textContent = fmt3dTime(t) + " / " + fmt3dTime(dur);
+      };
+      rp3dViewer.onPlayChange = function(p){
+        if ($("rp3d-play")) $("rp3d-play").innerHTML = p ? "&#10074;&#10074; Pause" : "&#9654; Play";
+      };
+      rp3dViewer.onPresetChange = function(preset){
+        Array.prototype.forEach.call($("rp3d-cams").querySelectorAll("button"), function(b){
+          b.classList.toggle("on", b.dataset.cam === preset);
+        });
+      };
+    }
+    rp3dViewer.loadData(data);
+    rp3dLoadedId = rid;
+    rp3dLoading = false;
+    setTimeout(function(){ rp3dViewer.resize(); }, 40);
+    if ($("rp3d-status")) $("rp3d-status").textContent = (data.arena_name || "Pitch") + " · " + data.frames.length + " frames · drag to orbit, pinch/scroll to zoom";
+    // Render player visibility pills
+    if ($("rp3d-players")) {
+      $("rp3d-players").innerHTML = (data.players || []).map(function(p){
+        return '<button type="button" class="rp3d-pill ' + (p.team === 0 ? "b" : "o") + (p.is_me ? " me on" : " on") + '" data-pidx="' + p.idx + '">' + esc(p.name) + '</button>';
+      }).join("");
+    }
+    // Render goal & demo markers on scrubber
+    if ($("rp3d-markers")) {
+      var dur = data.duration_s || 1;
+      $("rp3d-markers").innerHTML = (data.events || []).map(function(ev){
+        var pct = Math.max(0, Math.min(100, (ev.t / dur) * 100));
+        var cls = ev.type === "goal" ? ("goal " + (ev.team === 0 ? "b" : "o")) : "demo";
+        return '<span class="rp3d-mk ' + cls + '" style="left:' + pct.toFixed(1) + '%" title="' + esc(ev.label) + '"></span>';
+      }).join("");
+    }
+    if ($("rp3d-play")) $("rp3d-play").innerHTML = "&#9654; Play";
+  }).catch(function(err){
+    rp3dLoading = false;
+    if ($("rp3d-status")) $("rp3d-status").textContent = "3D load failed: " + (err && err.message ? err.message : err);
+  });
+}
+
+if ($("rp-mode-2d")) $("rp-mode-2d").addEventListener("click", function(){ setReplayMode("2d"); });
+if ($("rp-mode-3d")) $("rp-mode-3d").addEventListener("click", function(){ setReplayMode("3d"); });
+
+if ($("rp3d-play")) $("rp3d-play").addEventListener("click", function(){
+  if (!rp3dViewer) return;
+  var next = !rp3dViewer.playing;
+  rp3dViewer.setPlaying(next);
+  this.innerHTML = next ? "&#10074;&#10074; Pause" : "&#9654; Play";
+});
+if ($("rp3d-scrub")) $("rp3d-scrub").addEventListener("input", function(){
+  if (!rp3dViewer) return;
+  rp3dViewer.seekToFraction(Number(this.value) / 1000);
+});
+if ($("rp3d-cams")) $("rp3d-cams").addEventListener("click", function(e){
+  var b = e.target.closest("button[data-cam]");
+  if (!b || !rp3dViewer) return;
+  rp3dViewer.setPreset(b.dataset.cam);
+});
+document.addEventListener("click", function(e){
+  var b = e.target.closest && e.target.closest("button[data-spd]");
+  if (b && rp3dViewer) {
+    rp3dViewer.setSpeed(Number(b.dataset.spd));
+    Array.prototype.forEach.call(document.querySelectorAll("button[data-spd]"), function(x){ x.classList.toggle("on", x === b); });
+  }
+  var pb = e.target.closest && e.target.closest("#rp3d-players button[data-pidx]");
+  if (pb && rp3dViewer) {
+    rp3dViewer.togglePlayer(Number(pb.dataset.pidx));
+    pb.classList.toggle("off");
+    pb.classList.toggle("on");
+  }
+});
+if ($("rp3d-trail-mode")) $("rp3d-trail-mode").addEventListener("change", function(){ if (rp3dViewer) rp3dViewer.setTrailMode(this.value); });
+if ($("rp3d-trail-sec")) $("rp3d-trail-sec").addEventListener("change", function(){ if (rp3dViewer) rp3dViewer.setTrailSec(Number(this.value)); });
+if ($("rp3d-heat-mode")) $("rp3d-heat-mode").addEventListener("change", function(){ if (rp3dViewer) rp3dViewer.setHeatMode(this.value); });
+
+// When navigating prev/next replay while in 3D mode, reload 3D data too
+var _origRenderReplay = renderReplay;
+renderReplay = function(d){
+  _origRenderReplay(d);
+  if (rpMode === "3d" && d && d.id && d.id !== rp3dLoadedId) {
+    ensureReplay3D(d.id);
+  }
+};
+
+window._openReplay3D = function(rid){
+  if (window._openReplay) window._openReplay(rid);
+  setView("replay");
+  setReplayMode("3d");
+  if (rid) ensureReplay3D(rid);
+};
+
+// Support ?view=replay3d shortcut
+if (forced === "replay3d") {
+  forced = "replay";
+  setView("replay");
+  setTimeout(function(){ setReplayMode("3d"); }, 250);
+}
+
 rotRestart();
 })();
 </script></body></html>

@@ -38,6 +38,7 @@ DEFAULTS = {
     "launch_log": os.path.join(_DEFAULT_TAGAME, "Logs", "Launch.log"),
     "demos_dir": os.path.join(_DEFAULT_TAGAME, "Demos"),
     "rrrocket_bin": "~/.local/bin/rrrocket",
+    "sounds_dir": "",
     "enable_enrichment": True,
     "max_initial_replays": 20,
 }
@@ -108,3 +109,5 @@ RRROCKET_BIN = _rr_cfg if os.path.isfile(_rr_cfg) else (shutil.which("rrrocket")
 
 ENABLE_ENRICHMENT = _bool_env("RL_ENABLE_ENRICHMENT", _CFG["enable_enrichment"])
 MAX_INITIAL_REPLAYS = int(os.environ.get("RL_MAX_INITIAL_REPLAYS", str(_CFG["max_initial_replays"])))
+
+SOUNDS_DIR = os.path.expanduser(os.environ.get("RL_SOUNDS_DIR", str(_CFG.get("sounds_dir") or os.path.join(BASE_DIR, "sounds"))))

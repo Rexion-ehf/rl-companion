@@ -12,6 +12,14 @@ import json, os, socket, sys, time, datetime, signal, threading
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rl_config
 import rl_version
+try:
+    import rl_replay_3d
+except Exception:
+    rl_replay_3d = None
+try:
+    import rl_tts
+except Exception:
+    rl_tts = None
 import rl_enrich
 import rl_kiosk_data
 import rl_replay_watcher
@@ -849,6 +857,215 @@ def recent_results(n=15):
         _RECENT_CACHE.update(sig=sig, data=data)
     return data
 
+# ---------------- Live player air/positioning tracker (from BallHit) + sound/callout state
+LIVE_AIR_LOCK = threading.Lock()
+LIVE_AIR_ACC = {
+    "touches": 0, "ground": 0, "low_air": 0, "high_air": 0,
+    "def3": 0, "mid3": 0, "off3": 0, "own_half": 0, "opp_half": 0,
+    "spd_slow": 0, "spd_fast": 0, "spd_hard": 0, "spd_sum": 0.0, "spd_n": 0,
+}
+_AIR_TREND_CACHE = {"sig": None, "data": None}
+_MY_DEMO_TIMES = []
+_MY_DEMO_COUNT = 0
+_DEMO_CLIP_ROT = ["annihilated", "denied", "dominated"]
+_LAST_MATCH_ENDED_TS = 0.0
+SOUND_EVENT = None
+END_CALLOUT = None
+_REPLAY3D_LOCK = threading.Lock()
+STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+SOUNDS_DIR = rl_config.SOUNDS_DIR
+
+
+def _reset_live_air():
+    global _MY_DEMO_COUNT
+    with LIVE_AIR_LOCK:
+        for k in LIVE_AIR_ACC:
+            LIVE_AIR_ACC[k] = 0.0 if isinstance(LIVE_AIR_ACC[k], float) else 0
+        _MY_DEMO_TIMES.clear()
+        _MY_DEMO_COUNT = 0
+
+
+def _record_live_ball_hit(d):
+    ps = d.get("Players") or []
+    me_p = next((p for p in ps if is_me(p.get("Name"))), None)
+    if not me_p:
+        return
+    ball = d.get("Ball") or {}
+    loc = ball.get("Location") or {}
+    if loc.get("Z") is None or loc.get("Y") is None:
+        return
+    z = float(loc["Z"])
+    y = float(loc["Y"])
+    team = me_p.get("TeamNum")
+    if team == 1:
+        y = -y
+    spd = ball.get("PostHitSpeed")
+    with LIVE_AIR_LOCK:
+        LIVE_AIR_ACC["touches"] += 1
+        if z < 140.0:
+            LIVE_AIR_ACC["ground"] += 1
+        elif z < 642.0:
+            LIVE_AIR_ACC["low_air"] += 1
+        else:
+            LIVE_AIR_ACC["high_air"] += 1
+        if y < -1706.67:
+            LIVE_AIR_ACC["def3"] += 1
+        elif y <= 1706.67:
+            LIVE_AIR_ACC["mid3"] += 1
+        else:
+            LIVE_AIR_ACC["off3"] += 1
+        if y < 0.0:
+            LIVE_AIR_ACC["own_half"] += 1
+        else:
+            LIVE_AIR_ACC["opp_half"] += 1
+        if spd is not None:
+            s = float(spd)
+            LIVE_AIR_ACC["spd_sum"] += s
+            LIVE_AIR_ACC["spd_n"] += 1
+            if s < 50.0:
+                LIVE_AIR_ACC["spd_slow"] += 1
+            elif s < 85.0:
+                LIVE_AIR_ACC["spd_fast"] += 1
+            else:
+                LIVE_AIR_ACC["spd_hard"] += 1
+
+
+def _get_air_trend_and_latest():
+    if REPLAY_WATCHER is None:
+        return None, None
+    try:
+        ridx = REPLAY_WATCHER.list_replays()
+        recs = ridx.get("replays") or []
+    except Exception:
+        return None, None
+    sig = (len(recs), recs[0]["id"] if recs else None)
+    if _AIR_TREND_CACHE["sig"] == sig and _AIR_TREND_CACHE["data"] is not None:
+        return _AIR_TREND_CACHE["data"]
+    ha_vals, la_vals, gr_vals = [], [], []
+    latest_rec = None
+    for r in recs[:10]:
+        full = REPLAY_WATCHER.get_replay(r["id"])
+        if not full:
+            continue
+        if latest_rec is None:
+            latest_rec = full
+        me = next((p for p in (full.get("players") or []) if p.get("is_me")), None)
+        if me and me.get("air"):
+            a = me["air"]
+            ha_vals.append(float(a.get("pct_high_air") or 0.0))
+            la_vals.append(float(a.get("pct_low_air") or 0.0))
+            gr_vals.append(float(a.get("pct_ground") or 0.0))
+    trend = None
+    if ha_vals:
+        trend = {
+            "n": len(ha_vals),
+            "avg_high_air": round(sum(ha_vals) / len(ha_vals), 1),
+            "avg_low_air": round(sum(la_vals) / len(la_vals), 1),
+            "avg_ground": round(sum(gr_vals) / len(gr_vals), 1),
+            "best_high_air": round(max(ha_vals), 1),
+        }
+    _AIR_TREND_CACHE["sig"] = sig
+    _AIR_TREND_CACHE["data"] = (trend, latest_rec)
+    return trend, latest_rec
+
+
+def _live_air_snapshot(in_match):
+    trend, latest_rp = _get_air_trend_and_latest()
+    with LIVE_AIR_LOCK:
+        acc = dict(LIVE_AIR_ACC)
+    if in_match and acc["touches"] >= 1:
+        n = max(1, acc["touches"])
+        sn = max(1, acc["spd_n"])
+        return {
+            "mode": "live_touches",
+            "label": f"Live · {acc['touches']} ball touch{'es' if acc['touches'] != 1 else ''}",
+            "touches": acc["touches"],
+            "air": {
+                "pct_ground": round(100.0 * acc["ground"] / n, 1),
+                "pct_low_air": round(100.0 * acc["low_air"] / n, 1),
+                "pct_high_air": round(100.0 * acc["high_air"] / n, 1),
+            },
+            "positioning": {
+                "pct_def_third": round(100.0 * acc["def3"] / n, 1),
+                "pct_mid_third": round(100.0 * acc["mid3"] / n, 1),
+                "pct_off_third": round(100.0 * acc["off3"] / n, 1),
+                "pct_own_half": round(100.0 * acc["own_half"] / n, 1),
+                "pct_opp_half": round(100.0 * acc["opp_half"] / n, 1),
+            },
+            "ball_speed": {
+                "pct_slow": round(100.0 * acc["spd_slow"] / sn, 1) if acc["spd_n"] else 0.0,
+                "pct_fast": round(100.0 * acc["spd_fast"] / sn, 1) if acc["spd_n"] else 0.0,
+                "pct_hard": round(100.0 * acc["spd_hard"] / sn, 1) if acc["spd_n"] else 0.0,
+                "avg_kmh": round(acc["spd_sum"] / sn, 1) if acc["spd_n"] else 0.0,
+            },
+            "trend": trend,
+        }
+    if latest_rp:
+        me = next((p for p in (latest_rp.get("players") or []) if p.get("is_me")), None)
+        if me:
+            spd = me.get("speed") or {}
+            return {
+                "mode": "latest_replay",
+                "label": f"Latest replay · {latest_rp.get('date_display') or ''}".strip(" ·"),
+                "replay_id": latest_rp.get("id"),
+                "touches": me.get("touches") or 0,
+                "air": me.get("air") or {},
+                "positioning": me.get("positioning") or {},
+                "speed": spd,
+                "trend": trend,
+            }
+    return {"mode": "empty", "label": "No replay or live touches yet", "trend": trend}
+
+
+def _trigger_demo_sound(attacker, victim):
+    global SOUND_EVENT, _MY_DEMO_COUNT
+    now_t = time.time()
+    clip = None
+    label = None
+    if is_me(attacker):
+        with LIVE_AIR_LOCK:
+            _MY_DEMO_COUNT += 1
+            _MY_DEMO_TIMES.append(now_t)
+            recent = [t for t in _MY_DEMO_TIMES if (now_t - t) <= 15.0]
+            _MY_DEMO_TIMES[:] = recent
+            cnt = _MY_DEMO_COUNT
+        if len(recent) >= 3:
+            clip, label = "triple_kill", "TRIPLE KILL!"
+        elif len(recent) == 2:
+            clip, label = "double_kill", "DOUBLE KILL!"
+        elif cnt >= 4:
+            clip, label = "rampage", "RAMPAGE!"
+        else:
+            clip = _DEMO_CLIP_ROT[(cnt - 1) % len(_DEMO_CLIP_ROT)]
+            label = clip.replace("_", " ").upper() + "!"
+    elif is_me(victim):
+        clip, label = "humiliation", "HUMILIATION!"
+    if clip:
+        SOUND_EVENT = {
+            "id": int(now_t * 1000),
+            "ts": now().strftime("%H:%M:%S"),
+            "clip": clip,
+            "label": label,
+            "attacker": attacker,
+            "victim": victim,
+        }
+
+
+def _trigger_end_callout(replay=None):
+    global END_CALLOUT
+    if rl_tts is None:
+        return
+    trend, _ = _get_air_trend_and_latest()
+    avg10 = trend["avg_high_air"] if trend else None
+    if replay is not None:
+        END_CALLOUT = rl_tts.build_end_callout(replay=replay, air_avg_10=avg10)
+    else:
+        with LIVE_LOCK:
+            st = json.loads(json.dumps(LIVE))
+        st["live_air"] = _live_air_snapshot(True)
+        END_CALLOUT = rl_tts.build_end_callout(live_state=st, air_avg_10=avg10)
+    push(force=True)
+
 def live_snapshot():
     with LIVE_LOCK:
         d = json.loads(json.dumps(LIVE))
@@ -865,6 +1082,9 @@ def live_snapshot():
     d["playlist_name"] = rl_kiosk_data.playlist_name(pl)
     d["session"] = session_cached()
     d["h2h"] = h2h_cached()[1]
+    d["live_air"] = _live_air_snapshot(bool(d.get("in_match")))
+    d["sound_event"] = SOUND_EVENT
+    d["end_callout"] = END_CALLOUT
     if REPLAY_WATCHER is not None:
         try:
             ridx = REPLAY_WATCHER.list_replays()
@@ -1025,6 +1245,9 @@ def live_event(ev, d):
             s = LIVE["teams"]
             txt = f"MATCH OVER: {s[0]['name']} {s[0]['score']} - {s[1]['score']} {s[1]['name']}"
         set_event(txt)
+        global _LAST_MATCH_ENDED_TS
+        _LAST_MATCH_ENDED_TS = time.time()
+        _trigger_end_callout()
         with LIVE_LOCK:
             me = next((p for p in LIVE["players"] if is_me(p.get("name"))), None)
             t0, t1 = LIVE["teams"][0]["score"], LIVE["teams"][1]["score"]
@@ -1792,6 +2015,98 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-cache")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers(); self.wfile.write(body)
+        elif path.startswith("/static/"):
+            fname = os.path.basename(path[len("/static/"):])
+            fpath = os.path.join(STATIC_DIR, fname)
+            if not fname or not os.path.isfile(fpath):
+                self.send_response(404); self.end_headers(); return
+            ctype = "application/javascript; charset=utf-8" if fname.endswith(".js") else "application/octet-stream"
+            with open(fpath, "rb") as f:
+                body = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", "public, max-age=86400")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers(); self.wfile.write(body)
+        elif path.startswith("/sounds/"):
+            fname = os.path.basename(path[len("/sounds/"):])
+            fpath = os.path.join(SOUNDS_DIR, fname)
+            if not fname or not os.path.isfile(fpath):
+                self.send_response(404); self.end_headers(); return
+            ext = os.path.splitext(fname)[1].lower()
+            ctype = {".wav": "audio/wav", ".mp3": "audio/mpeg", ".ogg": "audio/ogg"}.get(ext, "application/octet-stream")
+            with open(fpath, "rb") as f:
+                body = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", "public, max-age=3600")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers(); self.wfile.write(body)
+        elif path in ("/replay3d", "/replay3d/"):
+            from urllib.parse import urlparse, parse_qs
+            q = parse_qs(urlparse(self.path).query)
+            rid = (q.get("id") or [None])[0]
+            if not rid and REPLAY_WATCHER is not None:
+                recs = (REPLAY_WATCHER.list_replays() or {}).get("replays") or []
+                if recs:
+                    rid = recs[0]["id"]
+            if not rid or rl_replay_3d is None:
+                body = json.dumps({"error": "3d replay unavailable"}).encode()
+                self.send_response(404); self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
+            rdir = os.path.join(OUT, "replays")
+            os.makedirs(rdir, exist_ok=True)
+            cache_3d = os.path.join(rdir, f"{os.path.basename(rid)}.3d.json")
+            if os.path.isfile(cache_3d):
+                try:
+                    with open(cache_3d, "rb") as f:
+                        body = f.read()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Cache-Control", "public, max-age=3600")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers(); self.wfile.write(body); return
+                except OSError:
+                    pass
+            demos_dir = rl_config.DEMOS_DIR
+            rp_file = os.path.join(demos_dir, f"{os.path.basename(rid)}.replay")
+            if not os.path.isfile(rp_file) and REPLAY_WATCHER is not None:
+                rec = REPLAY_WATCHER.get_replay(rid)
+                if rec and rec.get("replay_file") and os.path.isfile(rec["replay_file"]):
+                    rp_file = rec["replay_file"]
+            if not os.path.isfile(rp_file):
+                body = json.dumps({"error": "replay file not found", "id": rid}).encode()
+                self.send_response(404); self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
+            try:
+                with _REPLAY3D_LOCK:
+                    if os.path.isfile(cache_3d):
+                        with open(cache_3d, "rb") as f:
+                            body = f.read()
+                    else:
+                        data3d = rl_replay_3d.extract_3d(rp_file, out_path=cache_3d)
+                        body = json.dumps(data3d, separators=(",", ":"), ensure_ascii=False).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Cache-Control", "public, max-age=3600")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers(); self.wfile.write(body)
+            except Exception as e:
+                body = json.dumps({"error": str(e)}).encode()
+                self.send_response(500); self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+        elif path in ("/tts", "/tts/"):
+            from urllib.parse import urlparse, parse_qs
+            q = parse_qs(urlparse(self.path).query)
+            text = (q.get("text") or [""])[0]
+            wav = rl_tts.synthesize_wav(text) if rl_tts else None
+            if not wav:
+                self.send_response(503); self.end_headers(); return
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/wav")
+            self.send_header("Cache-Control", "public, max-age=3600")
+            self.send_header("Content-Length", str(len(wav)))
+            self.end_headers(); self.wfile.write(wav)
         elif path == "/events":
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
@@ -1848,6 +2163,8 @@ def run():
         sc = a.get("score") or [0, 0]
         sub = f"{a.get('arena_name') or a.get('map') or 'Match'} · {sc[0]}–{sc[1]}"
         threading.Thread(target=recompute_playstyle, args=("replay",), daemon=True).start()
+        if (time.time() - _LAST_MATCH_ENDED_TS) <= 90.0:
+            _trigger_end_callout(replay=a)
         set_toast("replay", "REPLAY ANALYZED", sub, a.get("my_team"), 3600)
         push(force=True)
     REPLAY_WATCHER = rl_replay_watcher.ReplayWatcher(OUT, on_analyzed=on_replay_analyzed, log=log)

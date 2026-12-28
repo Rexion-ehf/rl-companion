@@ -9,6 +9,18 @@ The project version lives in the [`VERSION`](VERSION) file. The deterministic pl
 analyzer keeps its own algorithm version (`rl_playstyle.VERSION`), which is independent
 of the project version.
 
+## [1.1.0] - 2026-12-28
+
+### Added
+- **3D Replay viewer:** new 3D Replay mode inside the Replay tab (and ?view=replay3d), backed by GET /replay3d (rl_replay_3d.py, cached *.3d.json at 12 fps) and locally vendored Three.js + OrbitControls (/static/). Includes wireframe pitch, goals, car/ball meshes, Play/Pause, scrubber with goal & demo markers, 0.5x/1x/2x/4x speed, mouse/touchpad/touchscreen orbit & pinch-zoom, camera presets (Free, Top, Side, Behind Car), trails (Off/Ball/Players/Both, 2s/5s/15s/Full), floor-projected heatmaps (Ball/You/All/Blue/Orange), and per-player visibility toggles.
+- **Live tab Air & Positioning panel:** replaces Boost & Touches on the Live tab with compact Replay-style horizontal bars for the local player (Air with highlighted High Air %, Thirds, Halves, and Ball Speed/Speed), auto-updating from live BallHit contact positions during a match (falling back to the latest analyzed replay between matches) plus a 10-match High Air trend marker.
+- **Expanded have-played-before history:** rl_kiosk_data.head_to_head() now scans all local .replay headers in the Demos folder (cached in replay_players_cache.json) in addition to logged matches, deduplicated and tagged by source (replays vs logs), shown on Live player cards.
+- **End-of-match weakness call-out & voice debrief:** deterministic post-match full-screen overlay (1-2 weaknesses + 1 positive) with optional server-side Piper TTS (GET /tts, rl_tts.py, toggleable via ?voice=0 or the top-bar VOICE button).
+- **Demo announcer sound effects:** plays Quake-style announcer clips from /sounds/ (annihilated, denied, dominated, double_kill, triple_kill, rampage, humiliation) on demolitions, with a user-overridable folder (RL_SOUNDS_DIR / sounds_dir) and ?sound=0 / SFX toggle.
+
+### Fixed
+- **Last match timeline chart:** fixed missing flex height CSS on #lm-tl-svg so the timeline chart fills the full panel height at 1024x600 and larger screens.
+
 ## [1.0.0] - 2026-12-27
 
 First tagged release. RL Companion is in daily use; this release gathers everything built

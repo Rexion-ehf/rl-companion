@@ -269,79 +269,274 @@ def _my_score(m):
     return sc[0], sc[1]
 
 def _blank(name):
-    return {"name": name, "names": [], "id": None,
+    return {"name": name, "names": [], "id": None, "sources": [],
             "vs": {"games": 0, "wins": 0, "losses": 0, "goals_for": 0, "goals_against": 0, "last": None},
             "with": {"games": 0, "wins": 0, "losses": 0, "goals_for": 0, "goals_against": 0, "last": None}}
 
+
+DEMOS_DIR_DEFAULT = rl_config.DEMOS_DIR
+RRROCKET_BIN = rl_config.RRROCKET_BIN
+ME_STEAM_IDS = rl_config.ME_STEAM_IDS
+
+
+def _parse_replay_dt(date_str, mtime):
+    if date_str:
+        for fmt in ("%Y-%m-%d %H-%M-%S", "%Y-%m-%d:%H-%M", "%Y-%m-%d %H:%M:%S"):
+            try:
+                return datetime.datetime.strptime(date_str.strip(), fmt)
+            except ValueError:
+                pass
+    return datetime.datetime.fromtimestamp(mtime)
+
+
+def _scan_replay_matches(out_dir):
+    """Return list of match dicts from all .replay headers in Demos + replays/*.analysis.json, cached on disk."""
+    import subprocess
+    cache_path = os.path.join(out_dir, "replay_players_cache.json")
+    cache = {}
+    if os.path.isfile(cache_path):
+        try:
+            with open(cache_path) as f:
+                cache = json.load(f) or {}
+        except Exception:
+            cache = {}
+
+    changed = False
+    by_id = {}
+
+    # 1. Read already-analyzed JSONs in out_dir/replays/
+    rdir = os.path.join(out_dir, "replays")
+    if os.path.isdir(rdir):
+        for fn in os.listdir(rdir):
+            if not fn.endswith(".analysis.json"):
+                continue
+            fp = os.path.join(rdir, fn)
+            try:
+                st = os.stat(fp)
+                ck = f"an:{fn}:{st.st_mtime_ns}"
+                if ck in cache:
+                    rec = cache[ck]
+                else:
+                    with open(fp) as f:
+                        d = json.load(f)
+                    ps = d.get("players") or []
+                    me = next((p for p in ps if p.get("is_me") or p.get("name") in ME or str(p.get("online_id") or "") in ME_STEAM_IDS), None)
+                    if not me:
+                        rec = None
+                    else:
+                        mt = me.get("team")
+                        sc = d.get("score") or [0, 0]
+                        gf, ga = (sc[0], sc[1]) if mt == 0 else (sc[1], sc[0])
+                        res = "W" if gf > ga else ("L" if gf < ga else None)
+                        opps = [(p.get("name"), str(p.get("online_id") or "")) for p in ps if p.get("team") != mt and p.get("name")]
+                        mates = [(p.get("name"), str(p.get("online_id") or "")) for p in ps if p.get("team") == mt and p is not me and p.get("name")]
+                        dt = _parse_replay_dt(d.get("date"), st.st_mtime)
+                        rec = {
+                            "rid": d.get("id") or fn.split(".")[0],
+                            "guid": d.get("match_guid") or "",
+                            "start": dt.strftime("%Y-%m-%d %H:%M:%S"),
+                            "ts": dt.timestamp(),
+                            "result": res,
+                            "gf": int(gf), "ga": int(ga),
+                            "playlist": d.get("playlist_name") or "",
+                            "opponents": opps, "teammates": mates,
+                            "source": "replays",
+                        }
+                    cache[ck] = rec
+                    changed = True
+                if rec:
+                    by_id[rec["rid"]] = rec
+            except Exception:
+                continue
+
+    # 2. Header-only scan of all .replay files in Demos folder
+    if os.path.isdir(DEMOS_DIR_DEFAULT) and os.path.isfile(RRROCKET_BIN):
+        for fn in os.listdir(DEMOS_DIR_DEFAULT):
+            if not fn.endswith(".replay"):
+                continue
+            rid = os.path.splitext(fn)[0]
+            if rid in by_id:
+                continue
+            fp = os.path.join(DEMOS_DIR_DEFAULT, fn)
+            try:
+                st = os.stat(fp)
+                ck = f"rp:{fn}:{st.st_mtime_ns}"
+                if ck in cache:
+                    rec = cache[ck]
+                else:
+                    proc = subprocess.run([RRROCKET_BIN, fp], capture_output=True, text=True, timeout=10)
+                    if proc.returncode != 0:
+                        rec = None
+                    else:
+                        raw = json.loads(proc.stdout)
+                        props = raw.get("properties") or {}
+                        ps = props.get("PlayerStats") or []
+                        me = next((p for p in ps if (p.get("Name") in ME) or (str(p.get("OnlineID") or "") in ME_STEAM_IDS)), None)
+                        if not me:
+                            rec = None
+                        else:
+                            mt = int(me.get("Team") or 0)
+                            b_sc = int(props.get("Team0Score") or 0)
+                            o_sc = int(props.get("Team1Score") or 0)
+                            gf, ga = (b_sc, o_sc) if mt == 0 else (o_sc, b_sc)
+                            res = "W" if gf > ga else ("L" if gf < ga else None)
+                            opps = [(p.get("Name"), str(p.get("OnlineID") or "")) for p in ps if int(p.get("Team") or 0) != mt and p.get("Name")]
+                            mates = [(p.get("Name"), str(p.get("OnlineID") or "")) for p in ps if int(p.get("Team") or 0) == mt and p is not me and p.get("Name")]
+                            dt = _parse_replay_dt(props.get("Date"), st.st_mtime)
+                            rec = {
+                                "rid": props.get("Id") or rid,
+                                "guid": props.get("MatchGUID") or "",
+                                "start": dt.strftime("%Y-%m-%d %H:%M:%S"),
+                                "ts": dt.timestamp(),
+                                "result": res,
+                                "gf": gf, "ga": ga,
+                                "playlist": "",
+                                "opponents": opps, "teammates": mates,
+                                "source": "replays",
+                            }
+                    cache[ck] = rec
+                    changed = True
+                if rec:
+                    by_id[rec["rid"]] = rec
+            except Exception:
+                continue
+
+    if changed:
+        try:
+            tmp = cache_path + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(cache, f)
+            os.replace(tmp, cache_path)
+        except OSError:
+            pass
+
+    return sorted(by_id.values(), key=lambda r: r.get("start") or "")
+
+
 def head_to_head(out_dir):
-    """All-time history per other player, from the logged matches (collect_matches, duplicates merged)."""
+    """All-time history per other player, combining logged matches + all local Demos replays (deduped)."""
     ms = collect_matches(out_dir)
     ids = _name_ids(out_dir)
     players = {}      # key -> record
     name_key = {}     # name -> key
     id_key = {}       # id -> key
+
+    # Track logged matches for deduplication against replays
+    logged_guids = set()
+    logged_sigs = []  # (ts, set_of_lower_names)
+
+    def _add_player_meeting(n, pid, role, res, gf, ga, meeting, src_tag):
+        if not n or n in ME or n.startswith("*"):
+            return
+        if pid in ("0", "None", ""):
+            pid = None
+        key = id_key.get(pid) if pid else None
+        if key is None:
+            key = name_key.get(n) or name_key.get(n.lower())
+        if key is None:
+            key = pid or ("name:" + n.lower())
+            players[key] = _blank(n)
+        rec = players[key]
+        rec["name"] = n
+        if n not in rec["names"]:
+            rec["names"].append(n)
+        if pid and not rec["id"]:
+            rec["id"] = pid
+        if src_tag and src_tag not in rec["sources"]:
+            rec["sources"].append(src_tag)
+        name_key[n] = key
+        name_key[n.lower()] = key
+        if pid:
+            id_key[pid] = key
+        r = rec[role]
+        r["games"] += 1
+        if res == "W":
+            r["wins"] += 1
+        elif res == "L":
+            r["losses"] += 1
+        r["goals_for"] += gf
+        r["goals_against"] += ga
+        if r["last"] is None or (meeting.get("start") or "") >= (r["last"].get("start") or ""):
+            r["last"] = meeting
+
     for m in ms:
         gf, ga = _my_score(m)
+        if m.get("guid"):
+            logged_guids.add(m["guid"])
         try:
             dt = datetime.datetime.strptime(m["start"], "%Y-%m-%d %H:%M:%S")
             when = dt.strftime("%-d %b %H:%M")
+            mts = dt.timestamp()
         except ValueError:
             when = m["start"]
+            mts = 0.0
+        pset = {n.lower() for n in (m.get("opponents") or []) + (m.get("teammates") or []) if n}
+        if mts:
+            logged_sigs.append((mts, pset))
         meeting = {"start": m["start"], "when": when, "result": m.get("result"),
-                   "score": f"{gf}\u2013{ga}", "goals_for": gf, "goals_against": ga,
-                   "playlist": m.get("playlist"), "completed": m.get("completed")}
+                   "score": f"{gf}–{ga}", "goals_for": gf, "goals_against": ga,
+                   "playlist": m.get("playlist"), "completed": m.get("completed"), "source": "logs"}
         for role, names in (("vs", m.get("opponents") or []), ("with", m.get("teammates") or [])):
             for n in names:
-                if not n or n in ME or n.startswith("*"):
-                    continue
-                pid = ids.get(n)
-                key = id_key.get(pid) if pid else None
-                if key is None:
-                    key = name_key.get(n)
-                if key is None:
-                    key = pid or ("name:" + n)
-                    players[key] = _blank(n)
-                rec = players[key]
-                rec["name"] = n
-                if n not in rec["names"]:
-                    rec["names"].append(n)
-                if pid and not rec["id"]:
-                    rec["id"] = pid
-                name_key[n] = key
-                if pid:
-                    id_key[pid] = key
-                r = rec[role]
-                r["games"] += 1
-                if m.get("result") == "W":
-                    r["wins"] += 1
-                elif m.get("result") == "L":
-                    r["losses"] += 1
-                r["goals_for"] += gf
-                r["goals_against"] += ga
-                r["last"] = meeting
+                _add_player_meeting(n, ids.get(n), role, m.get("result"), gf, ga, meeting, "logs")
+
+    # Merge replays not already represented in logged matches
+    replay_added = 0
+    for rm in _scan_replay_matches(out_dir):
+        if rm.get("guid") and rm["guid"] in logged_guids:
+            continue
+        r_names = {n.lower() for n, _ in (rm.get("opponents") or []) + (rm.get("teammates") or []) if n}
+        rts = rm.get("ts") or 0.0
+        dup = False
+        for mts, pset in logged_sigs:
+            if abs(rts - mts) <= 900 and r_names and pset and (r_names & pset):
+                dup = True
+                break
+        if dup:
+            continue
+        replay_added += 1
+        try:
+            dt = datetime.datetime.strptime(rm["start"], "%Y-%m-%d %H:%M:%S")
+            when = dt.strftime("%-d %b")
+        except ValueError:
+            when = rm["start"][:10]
+        gf, ga = rm.get("gf", 0), rm.get("ga", 0)
+        meeting = {"start": rm["start"], "when": when, "result": rm.get("result"),
+                   "score": f"{gf}–{ga}", "goals_for": gf, "goals_against": ga,
+                   "playlist": rm.get("playlist") or "", "completed": True, "source": "replays"}
+        for role, pairs in (("vs", rm.get("opponents") or []), ("with", rm.get("teammates") or [])):
+            for n, oid in pairs:
+                _add_player_meeting(n, oid or ids.get(n), role, rm.get("result"), gf, ga, meeting, "replays")
+
     by_name = {}
     for key, rec in players.items():
         for n in rec["names"]:
             by_name[n] = rec
+            by_name[n.lower()] = rec
     opps = sorted((r for r in players.values() if r["vs"]["games"]),
                   key=lambda r: ((r["vs"]["last"] or {}).get("start") or ""), reverse=True)
     opps.sort(key=lambda r: -r["vs"]["games"])
     mates = sorted((r for r in players.values() if r["with"]["games"]),
                    key=lambda r: ((r["with"]["last"] or {}).get("start") or ""), reverse=True)
     mates.sort(key=lambda r: -r["with"]["games"])
-    slim = lambda r: {"name": r["name"], "id": r["id"], "vs": r["vs"], "with": r["with"]}
-    return {"matches": len(ms), "players": players, "by_name": by_name, "by_id": {r["id"]: r for r in players.values() if r["id"]},
+    slim = lambda r: {"name": r["name"], "id": r["id"], "sources": r["sources"], "vs": r["vs"], "with": r["with"]}
+    return {"matches": len(ms) + replay_added, "logged_matches": len(ms), "replay_matches": replay_added,
+            "players": players, "by_name": by_name, "by_id": {r["id"]: r for r in players.values() if r["id"]},
             "opponents": [slim(r) for r in opps], "teammates": [slim(r) for r in mates]}
 
 def h2h_lookup(h, name=None, pid=None):
     if pid and pid in h["by_id"]:
         return h["by_id"][pid]
     if name:
-        return h["by_name"].get(name)
+        return h["by_name"].get(name) or h["by_name"].get(name.lower())
     return None
 
 def h2h_public(h):
-    """Compact form for /state: keyed by player name."""
-    return {"matches": h["matches"],
-            "by_name": {n: {"name": r["name"], "id": r["id"], "vs": r["vs"], "with": r["with"]} for n, r in h["by_name"].items()},
-            "opponents": h["opponents"], "teammates": h["teammates"]}
+    """Compact form for /state: keyed by player name (case-preserved + lowercase fallback)."""
+    bn = {}
+    for n, r in h["by_name"].items():
+        if n == r["name"] or n not in bn:
+            bn[n] = {"name": r["name"], "id": r["id"], "sources": r.get("sources") or ["logs"], "vs": r["vs"], "with": r["with"]}
+    return {"matches": h["matches"], "logged_matches": h.get("logged_matches", h["matches"]),
+            "replay_matches": h.get("replay_matches", 0),
+            "by_name": bn, "opponents": h["opponents"], "teammates": h["teammates"]}
