@@ -1224,6 +1224,7 @@ def live_event(ev, d):
         main = pname(d.get("MainTarget")); sec = pname(d.get("SecondaryTarget"))
         if name.lower().startswith("demol"):
             set_toast("demo", "DEMO!", f"{main} demolished {sec}", (d.get("MainTarget") or {}).get("TeamNum"), 2200)
+            _trigger_demo_sound(main, sec)
             set_event(f"DEMO: {main} demolished {sec}")
         elif name.lower() == "epicsave":
             set_toast("epic", "EPIC SAVE!", main or "", (d.get("MainTarget") or {}).get("TeamNum"), 2400)

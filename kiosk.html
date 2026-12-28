@@ -653,12 +653,21 @@ button.oprow{appearance:none;border:0;font-family:inherit;color:inherit;text-ali
 .ec-card .ec-v{font-size:1.25rem;font-weight:800;line-height:1.3;color:#f4f7ff}
 .ec-hint{margin-top:2vh;font-size:0.78rem;color:var(--dim)}
 
+
+/* ---------- v1.1.1: audio test buttons + status */
+.aud-btn.test{background:#2a2340;color:#d8c8ff;margin-left:-.2vw}
+.aud-btn.test:active{background:#4c3d80}
+#aud-status{position:fixed;top:6.8vh;right:.6vw;z-index:1200;max-width:62vw;background:rgba(12,18,34,.95);border:1px solid #3b4d78;border-radius:.9vh;padding:.6vh .9vw;font-size:0.8rem;font-weight:700;color:#e6eefc;display:none;box-shadow:0 .4vh 1.4vh rgba(0,0,0,.5);white-space:pre-line}
+#aud-status.on{display:block}
+#aud-status.ok{border-color:#3ddc84;color:#b9f6d3}
+#aud-status.bad{border-color:#ff5c5c;color:#ffc9c9}
+#aud-status.info{border-color:#facc15;color:#fde68a}
 </style></head>
 <body>
 <div id="app">
   <div class="top">
     <div id="topl"></div>
-    <div class="conn"><button type="button" class="aud-btn on" id="btn-sfx" title="Toggle demo sounds">SFX</button><button type="button" class="aud-btn on" id="btn-voice" title="Toggle end-of-match voice">VOICE</button><span class="dot" id="cdot"></span><span id="ctxt"></span><span id="wall"></span></div>
+    <div class="conn"><button type="button" class="aud-btn on" id="btn-sfx" title="Toggle demo sounds">SFX</button><button type="button" class="aud-btn test" id="btn-sfx-test" title="Play the Annihilated demo clip">SFX TEST</button><button type="button" class="aud-btn on" id="btn-voice" title="Toggle end-of-match voice">VOICE</button><button type="button" class="aud-btn test" id="btn-voice-test" title="Speak a sample debrief">VOICE TEST</button><span class="dot" id="cdot"></span><span id="ctxt"></span><span id="wall"></span></div>
   </div>
 
   <section class="view" id="v-live">
@@ -2761,6 +2770,118 @@ if (forced === "replay3d") {
   setView("replay");
   setTimeout(function(){ setReplayMode("3d"); }, 250);
 }
+
+
+/* ---------------- v1.1.1: audio diagnostics, test buttons, unlock on first gesture */
+var audStatusTimer = null;
+var audUnlocked = false;
+var audHeld = [];
+var AUD_TEST_TEXT = "Voice test. Victory, 3 to 2. Focus area: low high-air time, challenge earlier in the air. Positive: solid defense with 3 saves.";
+
+function audStatus(msg, kind, ms){
+  var el = $("aud-status");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "aud-status";
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.className = "on " + (kind || "info");
+  if (audStatusTimer) clearTimeout(audStatusTimer);
+  audStatusTimer = setTimeout(function(){ el.className = ""; }, ms || 7000);
+}
+
+function audErrText(e, a){
+  var t = (e && e.name ? e.name : "Error") + ": " + (e && e.message ? e.message : String(e));
+  if (a && a.error) t += " (media error code " + a.error.code + ")";
+  return t;
+}
+
+function audUnlock(reason){
+  if (audUnlocked) return;
+  audUnlocked = true;
+  try {
+    var Ctx = window.AudioContext || window.webkitAudioContext;
+    if (Ctx) {
+      if (!window.__rlAudioCtx) window.__rlAudioCtx = new Ctx();
+      if (window.__rlAudioCtx.state === "suspended") window.__rlAudioCtx.resume();
+      var buf = window.__rlAudioCtx.createBuffer(1, 1, 22050);
+      var src = window.__rlAudioCtx.createBufferSource();
+      src.buffer = buf; src.connect(window.__rlAudioCtx.destination); src.start(0);
+    }
+  } catch (e) {}
+}
+["pointerdown", "touchstart", "mousedown", "keydown"].forEach(function(ev){
+  document.addEventListener(ev, function(){ audUnlock(ev); }, true);
+});
+
+function audPlay(url, label, opts){
+  opts = opts || {};
+  var a = new Audio(url);
+  a.preload = "auto";
+  a.volume = 1.0;
+  audHeld.push(a);
+  if (audHeld.length > 6) audHeld.shift();
+  a.addEventListener("error", function(){
+    var code = a.error ? a.error.code : "?";
+    audStatus(label + ": media error code " + code + " loading " + url, "bad", 12000);
+  });
+  var pr;
+  try { pr = a.play(); } catch (e) { pr = Promise.reject(e); }
+  if (!pr || !pr.then) pr = Promise.resolve();
+  return pr.then(function(){
+    if (opts.show) audStatus(label + ": playing...", "info", 8000);
+    return new Promise(function(resolve){
+      var done = false;
+      function fin(){
+        if (done) return; done = true;
+        if (opts.show) audStatus(label + ": played OK (" + (a.duration ? a.duration.toFixed(1) : "?") + " s)", "ok", 8000);
+        resolve(true);
+      }
+      a.addEventListener("ended", function(){ fin(); });
+      setTimeout(function(){
+        if (!done && a.paused && a.currentTime === 0) {
+          done = true;
+          audStatus(label + ": play() resolved but audio never started", "bad", 12000);
+          resolve(false);
+        } else fin();
+      }, Math.max(1500, ((a.duration || 3) + 1.2) * 1000));
+    });
+  }).catch(function(e){
+    audStatus(label + ": play() rejected - " + audErrText(e, a) + (e && e.name === "NotAllowedError" ? " - tap the screen once, then retry" : ""), "bad", 12000);
+    return false;
+  });
+}
+
+playDemoClip = function(ev){
+  if (!sfxOn || !ev || !ev.clip) return;
+  audPlay("/sounds/" + encodeURIComponent(ev.clip) + ".wav", "SFX " + (ev.label || ev.clip), {show: false});
+};
+speakText = function(txt){
+  if (!voiceOn || !txt) return;
+  audPlay("/tts?text=" + encodeURIComponent(txt), "Voice debrief", {show: false}).then(function(ok){
+    if (!ok && window.speechSynthesis) {
+      try {
+        var u = new SpeechSynthesisUtterance(txt);
+        u.lang = "en-US";
+        window.speechSynthesis.speak(u);
+      } catch (e2) {}
+    }
+  });
+};
+
+if ($("btn-sfx-test")) $("btn-sfx-test").addEventListener("click", function(e){
+  e.stopPropagation();
+  audUnlock("test");
+  audStatus("SFX test: loading annihilated.wav..." + (sfxOn ? "" : " (SFX toggle is OFF; test plays anyway)"), "info", 8000);
+  audPlay("/sounds/annihilated.wav", "SFX test", {show: true});
+});
+if ($("btn-voice-test")) $("btn-voice-test").addEventListener("click", function(e){
+  e.stopPropagation();
+  audUnlock("test");
+  audStatus("Voice test: generating speech..." + (voiceOn ? "" : " (VOICE toggle is OFF; test plays anyway)"), "info", 10000);
+  audPlay("/tts?text=" + encodeURIComponent(AUD_TEST_TEXT), "Voice test", {show: true});
+});
 
 rotRestart();
 })();

@@ -9,6 +9,16 @@ The project version lives in the [`VERSION`](VERSION) file. The deterministic pl
 analyzer keeps its own algorithm version (`rl_playstyle.VERSION`), which is independent
 of the project version.
 
+## [1.1.1] - 2026-12-28
+
+### Fixed
+- **Demo sounds never fired:** the demolition handler never called the demo-sound trigger, so no demo announcer clip was ever requested. It is now called for every demolition, so clips play when you demo someone or get demoed.
+
+### Added
+- **SFX TEST and VOICE TEST buttons** next to the SFX and VOICE toggles. SFX TEST plays annihilated.wav and VOICE TEST speaks a sample debrief through /tts. An on-screen status shows "playing", "played OK", or the exact play() rejection or media error.
+- **Audio unlock on first tap:** the first pointer, touch, mouse or key interaction resumes the audio context, which helps desktop browsers that block autoplay.
+- Playback errors are no longer swallowed; a failed demo clip or voice debrief shows its error on screen.
+
 ## [1.1.0] - 2026-12-28
 
 ### Added
