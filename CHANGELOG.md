@@ -19,6 +19,9 @@ of the project version.
 ### Fixed
 - Live Air & Positioning now updates its touch-based positioning and ball-speed values during a match.
 
+### Changed
+- Updated README, all kiosk screenshots and hero image, with reproducible screenshot scripts. Demo mode now includes real-time telemetry and 3D replays.
+
 ## [1.2.0] - 2026-12-29
 
 ### Added
@@ -96,5 +99,6 @@ Initial public version (untagged).
 - Shared configuration via `config.json` and environment variables (`rl_config.py`).
 - Example `systemd --user` service.
 
+[1.2.1]: https://github.com/Rexion-ehf/rl-companion/releases/tag/v1.2.1
 [1.0.0]: https://github.com/Rexion-ehf/rl-companion/releases/tag/v1.0.0
 [0.1.0]: https://github.com/Rexion-ehf/rl-companion/commit/4575ba5

@@ -218,10 +218,10 @@ class Realtime:
         p = self.probe
         if not p or p.get("owner") != id(c):
             p = {"owner": id(c), "guid": c["guid"], "ticks": 0, "replay_ticks": 0,
-                 "keys": {"BMG": set(), "teammate": set(), "opponents": set()},
-                 "replay_keys": {"BMG": set(), "teammate": set(), "opponents": set()},
-                 "counts": {"BMG": {}, "teammate": {}, "opponents": {}},
-                 "pickups": {"BMG": 0, "teammate": 0, "opponents": 0, "unknown": 0, "replay": 0},
+                 "keys": {"You": set(), "teammate": set(), "opponents": set()},
+                 "replay_keys": {"You": set(), "teammate": set(), "opponents": set()},
+                 "counts": {"You": {}, "teammate": {}, "opponents": {}},
+                 "pickups": {"You": 0, "teammate": 0, "opponents": 0, "unknown": 0, "replay": 0},
                  "last_own_player": None, "logged": False}
             self.probe = p
         return p
@@ -243,7 +243,7 @@ class Realtime:
                 pbe["ticks"] += 1
                 pbe["last_own_player"] = copy.deepcopy(me)
             for p in players:
-                role = "BMG" if p is me else "teammate" if p.get("TeamNum") == me.get("TeamNum") else "opponents"
+                role = "You" if p is me else "teammate" if p.get("TeamNum") == me.get("TeamNum") else "opponents"
                 if replay:
                     pbe["replay_keys"][role].update(p.keys())
                 else:
@@ -358,7 +358,7 @@ class Realtime:
         if c["replay"] or d.get("bReplay"):
             role = "replay"
         elif self._me(pl) or (c["own_name"] and pl.get("Name") == c["own_name"]):
-            role = "BMG"
+            role = "You"
         elif pl.get("TeamNum") in (0, 1) and c["team"] in (0, 1):
             role = "teammate" if pl.get("TeamNum") == c["team"] else "opponents"
         else:

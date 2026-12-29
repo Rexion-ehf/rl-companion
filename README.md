@@ -2,33 +2,52 @@
 
 An all-in-one, local, Easy Anti-Cheat–safe Rocket League match logger, touch kiosk scoreboard, head-to-head tracker, and automatic `.replay` analyzer. Built Linux-first for Rocket League running under Steam Proton (AppId `252950`), with zero Python third-party dependencies.
 
-![RL Companion Live tab on the 1024x600 touch kiosk (demo data)](docs/screenshots/kiosk-live.png)
+![RL Companion v1.2.1 — Live, 3D replay, announcer and all kiosk tabs (demo data)](docs/screenshots/kiosk-contact-sheet.png)
 
-*[Changelog](CHANGELOG.md) · current version in [VERSION](VERSION)*
+**Current version: v1.2.1** · [Changelog](CHANGELOG.md) · [Releases](https://github.com/Rexion-ehf/rl-companion/releases)
 
 ## What it does
 
 - **Live match logging (EAC-safe, no BakkesMod required):** Connects to Rocket League's built-in Stats API TCP feed (`127.0.0.1:49123`) and writes every match to a per-match JSONL log, a human-readable `.summary.txt`, and `index.jsonl`.
 - **Own rank & MMR tracking:** Reads your queue tier and rating directly from Rocket League's `Launch.log` (`Matchmaking: PartyLeaderTier` / `PartyLeaderMMR`), tracking rank changes and session deltas without touching game files.
 - **Touch kiosk & live scoreboard (`:8095`):** Serves a live scoreboard (`/`) and a full touch-friendly kiosk UI (`/kiosk`) designed for a 7" `1024×600` display (e.g. a Raspberry Pi 4 on your desk) with **Live**, **Overview**, **Session**, **Last match**, **Replay**, **Opponents** and **Playstyle** tabs, Server-Sent Events (`/events`), optional tab auto-rotation (`?rotate=15`), and cursor hiding (`?nocursor=1`). Font sizes scale with the screen.
-- **Live match timeline:** The **Live** tab shows all players of both teams in one row, and below it a timeline chart of goals, demos, shots and saves on the match clock (including overtime), with per-team average **boost columns**, an event list with legend, and a boost & touches table. A strip of your **last 15 results (W/L)** shows your trend; tap a chip to reopen that match in the Live layout.
-- **Live now:** During a match, the Live tab shows ball possession (based on the last team to touch), your average boost, time at 0 and above 80 boost, and counts of air and ground touches. When vehicle telemetry is available, it also shows actual time in the air, supersonic time and average car speed. Between matches it shows the last match.
-- **Head-to-head history:** Tracks your record (`W–L`, goals, meeting count) against every opponent and with every teammate across all logged matches, surfacing live chips during matches and on the **Opponents** tab.
-- **Automatic `.replay` analysis:** Watches the game's `Demos` folder for newly saved `.replay` files, parses them locally with [`rrrocket`](https://github.com/nickbabcock/rrrocket) (`--network-parse`), links each replay to its logged match by `MatchGUID`, and computes positioning (thirds, halves, behind-ball %), speed & supersonic %, air time, boost stats & pad pickups, touches, demos, goal timeline with last-touch / own-goal detection, and 24×32 player & ball field heatmaps.
+- **Live match timeline:** The **Live** tab shows all players of both teams in one row, with a timeline chart of goals, demos, shots and saves on the match clock (including overtime) and per-team average **boost columns**. A strip of your **last 15 results (W/L)** shows your trend; tap a chip to reopen that match in the Live layout. The **Last match** tab keeps the detailed event list and boost & touches table.
+- **Real-time Air & Positioning:** While you are playing, the Stats API provides `bOnGround`, `bOnWall`, `bSupersonic` and `Speed` for your own car. Air & Positioning uses these fields to show actual time on the ground, on walls and in the air during the match, alongside thirds, halves and ball speed from your touches. If vehicle telemetry is unavailable, it falls back to touch-based values.
+- **Live now:** Shows ball possession (based on the last team to touch), your boost management (average, time at 0 and above 80), counts of air and ground touches, and your car's air time, supersonic time and average speed. Between matches it shows the last match, clearly labelled.
+- **Head-to-head history:** Tracks your record (`W–L`, goals, meeting count) against every opponent and with every teammate across all logged matches and saved replays, surfacing live chips during matches and on the **Opponents** tab.
+- **Automatic `.replay` analysis:** Watches the game's `Demos` folder for newly saved `.replay` files, parses them locally with [rrrocket](https://github.com/nickbabcock/rrrocket) (`--network-parse`), links each replay to its logged match by `MatchGUID`, and computes positioning (thirds, halves, behind-ball %), speed & supersonic %, air time, boost stats & pad pickups, touches, demos, goal timeline with last-touch / own-goal detection, and 24×32 player & ball field heatmaps.
+- **3D replay viewer:** Switches the **Replay** tab between 2D analysis and a wireframe 3D arena with playback controls, heatmaps and movement trails. Open it directly with `/kiosk?view=replay3d`.
+- **Deterministic playstyle:** The **Playstyle** tab lists strengths, weaknesses, key stats versus opponents and training drills, and updates automatically after matches and replays.
+- **End-of-match coaching & announcer sounds:** A deterministic post-match overlay shows one or two weaknesses and one positive, read aloud with [Piper](https://github.com/rhasspy/piper) TTS. Original generated announcer clips include demolition sounds and Mortal Kombat-style call-outs such as **Flawless Victory** and **Fatality**. See [Audio & Custom Demo Sounds](#audio--custom-demo-sounds).
 - **Optional opponent enrichment:** Best-effort background lookup for opponent rank and a conservative Twitch/YouTube creator flag (cached locally; can be disabled for strictly offline use).
+
+## Screenshots
 
 All screenshots are 1024×600 and use the bundled [demo dataset](demo/) (fictional player names).
 
-![All kiosk tabs](docs/screenshots/kiosk-contact-sheet.png)
+### Live, 3D replay and announcer
 
 <p>
+  <img src="docs/screenshots/kiosk-live.png" alt="Live tab with real-time Air and Positioning and the Live now panel" width="49%">
+  <img src="docs/screenshots/kiosk-replay3d.png" alt="Wireframe 3D replay viewer with movement trails and heatmap" width="49%">
+  <img src="docs/screenshots/kiosk-last.png" alt="Last match tab with timeline chart and boost columns" width="49%">
+  <img src="docs/screenshots/kiosk-announcer.png" alt="Flawless Victory announcer overlay" width="49%">
+  <img src="docs/screenshots/kiosk-replay.png" alt="Replay analysis tab with 2D field heatmap" width="49%">
+  <img src="docs/screenshots/kiosk-playstyle.png" alt="Playstyle tab with strengths, weaknesses and drills" width="49%">
   <img src="docs/screenshots/kiosk-overview.png" alt="Overview tab with MMR chart, today's record and opponents" width="49%">
   <img src="docs/screenshots/kiosk-session.png" alt="Session tab with today's matches and rating trend" width="49%">
-  <img src="docs/screenshots/kiosk-last.png" alt="Last match tab with timeline chart and boost columns" width="49%">
-  <img src="docs/screenshots/kiosk-replay.png" alt="Replay analysis tab with field heatmap" width="49%">
   <img src="docs/screenshots/kiosk-opps.png" alt="Opponents tab with head-to-head records" width="49%">
-  <img src="docs/screenshots/kiosk-playstyle.png" alt="Playstyle tab with strengths, weaknesses and drills" width="49%">
 </p>
+
+## New since v1.0.0
+
+### Live telemetry
+
+While you play, Rocket League's Stats API `UpdateState` includes your own car's `bOnGround`, `bOnWall`, `bSupersonic` and `Speed`. The current game client omits false boolean fields, so a car with neither `bOnGround` nor `bOnWall` is counted as airborne. RL Companion accumulates these samples to measure real-time air time. The game does not send your car's full position during play, so the live thirds and halves are based on where you touched the ball. Saved replays still provide the complete positional analysis after the match.
+
+### 3D replay viewer
+
+The Replay tab's **3D Replay** mode renders a wireframe arena, goals, cars and ball using bundled Three.js (no internet connection needed). Select camera presets (**Free**, **Top**, **Side**, **Behind Car**), drag with a mouse, touchpad or touchscreen to rotate, and pinch or scroll to zoom. Use **Play/Pause**, the scrubber (with goal and demolition markers), and playback speeds from 0.5x to 4x. Show trails for the ball, the players or both, project a heatmap onto the pitch, and hide individual players.
 
 ## Demo mode
 
@@ -40,6 +59,17 @@ python3 demo/serve_demo.py            # http://127.0.0.1:8096/kiosk?nocursor=1&v
 
 Add `&demo_live=1` to show the Live tab as if a match were in progress. The demo never connects to the game or reads your match data.
 
+Add `&demo_victory=1` to see a completed flawless victory, and `&view=replay3d` to open the synthetic 3D replay. The demo serves the 3D viewer assets from `static/` and generates synthetic real-time telemetry.
+
+To regenerate all screenshots and the hero image (requires Node.js 22+, Chromium and, for the hero image, Pillow):
+
+```
+node demo/screenshots.cjs
+python3 demo/contact_sheet.py
+```
+
+The capture script starts its own demo server on a free local port and uses a separate headless browser profile.
+
 ## Version
 
 The project version is stored in [VERSION](VERSION) (Semantic Versioning). It is written to `logger.log` at startup, returned by `GET /version` and in the `version` field of `GET /state`, and shown in the bottom-right corner of the kiosk. See [CHANGELOG.md](CHANGELOG.md). The playstyle analyzer has its own algorithm version.
@@ -49,6 +79,7 @@ The project version is stored in [VERSION](VERSION) (Semantic Versioning). It is
 - **Python 3.9+** (standard library only — no `pip install` required)
 - **Rocket League** with the built-in Stats API enabled
 - **[`rrrocket`](https://github.com/nickbabcock/rrrocket)** (optional, only required for `.replay` analysis)
+- **Piper and ffmpeg** (optional, for local voice debriefs and generating announcer clips)
 
 ## Quick start (Linux / Steam Proton)
 
@@ -121,6 +152,7 @@ The `/kiosk` view is laid out for a 7" `1024×600` touchscreen (and scales to `8
 ```bash
 chromium-browser \
   --kiosk \
+  --autoplay-policy=no-user-gesture-required \
   --noerrdialogs \
   --disable-infobars \
   --no-first-run \
@@ -133,9 +165,12 @@ Query parameters supported by `/kiosk`:
 - `?nocursor=1` — hides the mouse cursor
 - `?rotate=15` — auto-rotates tabs every `15` seconds when no match is live (pauses on touch and automatically snaps to **Live** when a match starts)
 
+- `?view=replay3d` — opens the 3D replay viewer directly (other views: `live`, `overview`, `session`, `last`, `replay`, `opps`, `playstyle`)
+- `?sound=0` and `?voice=0` — disable sound effects and voice respectively
+
 ## Raspberry Pi HDMI Audio
 
-If a USB-powered display resets when playing loud audio, reduce the Pi's HDMI output. Use a separate power supply for the display to restore full volume. The following `~/.asoundrc` routes audio to the second HDMI port (`vc4hdmi1`; use `vc4hdmi0` for the first):
+A display that draws its power from the Raspberry Pi's USB port may reset (go black or show the startup logo) when loud audio plays. The recommended Pi setup therefore lowers the ALSA software volume to approximately **30%**. Powering the display from a separate USB power supply allows you to restore full volume. The following `~/.asoundrc` routes audio to the second HDMI port (`vc4hdmi1`; use `vc4hdmi0` for the first):
 
 ```text
 pcm.!default {
@@ -193,7 +228,7 @@ Settings are loaded in order of precedence: **environment variables** → **`con
 | Endpoint | Description |
 |---|---|
 | `/` | Simple live scoreboard & last-match summary |
-| `/kiosk` | Full touch kiosk UI (Live, Overview, Session, Last match, Replay, Opponents) |
+| `/kiosk` | Full touch kiosk UI (Live, Overview, Session, Last match, Replay, Opponents, Playstyle) |
 | `/version` | Project version and playstyle algorithm version (JSON) |
 | `/state` | Current live state, session stats, rank, H2H summary, replay metadata, the live match `timeline` and `recent` results (JSON) |
 | `/timeline` | Timestamped events (goals, demos, shots, saves, assists) of the current match on the match clock, plus per-player boost samples (about 1/s) and boost stats (average, time at 0, estimated used/collected) and touches; keeps the last match after it ends (JSON) |
@@ -201,6 +236,11 @@ Settings are loaded in order of precedence: **environment variables** → **`con
 | `/h2h` | Full head-to-head table, or `/h2h?name=<player>` / `/h2h?id=<platform_id>` |
 | `/replays` | Index of analyzed replays (JSON) |
 | `/replay` | Detailed analysis for a replay: `/replay?id=<replay_id>` or `/replay?guid=<match_guid>` |
+| `/replay3d` | Downsampled ball and car positions for the 3D viewer: `/replay3d?id=<replay_id>` (JSON) |
+| `/playstyle` | Deterministic playstyle analysis (JSON) |
+| `/sounds/<name>.wav` | Announcer sound effect |
+| `/tts` | Synthesized voice debrief |
+| `/static/<file>` | Bundled Three.js viewer assets |
 
 ## Project layout
 
@@ -210,11 +250,16 @@ Settings are loaded in order of precedence: **environment variables** → **`con
 - `rl_enrich.py` — `Launch.log` rank parser and optional background opponent enrichment
 - `rl_replay_analyzer.py` — `.replay` parser built on `rrrocket` (heatmaps, boost, positioning, goal last-touch)
 - `rl_replay_watcher.py` — Background watcher for the `Demos` folder
+- `rl_realtime.py` — Per-tick live statistics: possession, boost, touches and car telemetry
+- `rl_replay_3d.py` — Extracts ball and car positions from replays for the 3D viewer
+- `rl_playstyle.py` — Deterministic playstyle analyzer
+- `rl_tts.py` — End-of-match call-outs and optional Piper speech synthesis
+- `scripts/generate_announcer.py` — Generates original announcer clips
 - `kiosk.html` — Standalone zero-build touch kiosk frontend
+- `static/` — Bundled Three.js library and 3D replay viewer
+- `demo/` — Demo server, fictional dataset and screenshot generators
 - `VERSION`, `rl_version.py` — Project version (SemVer) and its loader
 - `CHANGELOG.md` — Release history
-- `demo/` — Demo server and demo dataset (fictional players) for screenshots and trying the UI
-- `rl_playstyle.py` — Deterministic playstyle analyzer
 - `systemd/rl-companion.service` — Example `systemd --user` service file
 
 ## Related projects
@@ -245,11 +290,11 @@ MIT — see [LICENSE](LICENSE).
 ## Audio & Custom Demo Sounds
 
 - **Demo announcer clips:** served from sounds/ (or a custom directory via RL_SOUNDS_DIR / sounds_dir in config.json). Drop in your own .wav files named annihilated.wav, denied.wav, dominated.wav, double_kill.wav, triple_kill.wav, rampage.wav, and humiliation.wav to override defaults. Mute with ?sound=0 or the top-bar **SFX** toggle.
-- **End-of-match voice debrief:** served from GET /tts using optional user-space Piper TTS (RL_PIPER_BIN, RL_PIPER_MODEL), falling back to browser speechSynthesis. Disable with ?voice=0 or the top-bar **VOICE** toggle.
+- **End-of-match voice debrief:** a deterministic overlay for 14 seconds shows one or two weaknesses and one positive. Speech is served from GET /tts using optional user-space Piper TTS (RL_PIPER_BIN, RL_PIPER_MODEL), falling back to browser speechSynthesis. Disable with ?voice=0 or the top-bar **VOICE** toggle. By default RL Companion looks for Piper at `.tts-venv/bin/piper` and the voice model at `tts-models/en_US-ryan-low.onnx` next to `rl_tts.py`; voice models and generated audio are not included in the repository.
 
 ### Match Announcer
 
-Generate original announcer clips into the sounds directory with the existing Piper and ffmpeg dependencies:
+The Mortal Kombat-style call-outs and other announcer sounds are original generated audio. No audio is taken from Rocket League, Mortal Kombat or Quake. Generate the five call-outs into the sounds directory with Piper and ffmpeg:
 
 ```bash
 python3 scripts/generate_announcer.py ~/rl-stats/sounds
@@ -262,3 +307,10 @@ python3 scripts/generate_announcer.py ~/rl-stats/sounds
 - **TOASTY!** has a 10% chance on each of your goals.
 
 Each new announcement displays a two-second overlay. The SFX toggle and `?sound=0` mute sound effects; `?voice=0` mutes the coaching voice and the new spoken announcer clips. Overlays remain visible when muted. Victory announcements finish before the end-of-match coaching voice starts. **SFX TEST** cycles through Annihilated and the five new announcements.
+
+### Testing audio
+
+- **SFX TEST** cycles through Annihilated, Flawless Victory, Fatality, Babality, Finish Him! and Toasty!
+- **VOICE TEST** reads a sample end-of-match debrief aloud.
+
+An on-screen status reports `playing`, `played OK`, or the playback error. The first tap or key press unlocks audio in browsers that block autoplay. To autoplay audio on a Raspberry Pi kiosk, start Chromium with `--autoplay-policy=no-user-gesture-required`.

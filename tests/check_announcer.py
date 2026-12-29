@@ -18,7 +18,7 @@ def load(path):
            SOUND_EVENT=None,END_CALLOUT=None,_MY_DEMO_COUNT=0,_MY_DEMO_TIMES=[],
            log=lambda *a: (_ for _ in ()).throw(AssertionError(a)),
            push=lambda **kw:None,set_event=lambda *a:None,set_toast=lambda *a,**kw:None,
-           is_me=lambda n:n in ("BMG","[MUSK] BMG"),
+           is_me=lambda n:n in ("DemoPlayer","[CLAN] DemoPlayer"),
            _get_air_trend_and_latest=lambda:(None,None),_live_air_snapshot=lambda *a:{},
            rl_tts=types.SimpleNamespace(build_end_callout=lambda **kw:{"id":int(time.time()*1000),"speech_text":"debrief"}))
     exec(compile(ast.Module(body=nodes,type_ignores=[]),path,"exec"),g)
@@ -30,7 +30,7 @@ def run(path):
  E=g["live_event"]
  def state(a,b,clock=120,ot=False,team=1,guid="m"):
   g["live_update_state"]({"MatchGuid":guid,"Game":{"Teams":[{"TeamNum":0,"Score":b if team==1 else a},{"TeamNum":1,"Score":a if team==1 else b}],"TimeSeconds":clock,"bOvertime":ot},
-    "Players":[{"Name":"BMG","TeamNum":team},{"Name":"Opponent","TeamNum":1-team}]})
+    "Players":[{"Name":"DemoPlayer","TeamNum":team},{"Name":"Opponent","TeamNum":1-team}]})
  def start(team=1):
   E("MatchCreated",{"MatchGuid":"m"});state(0,0,300,team=team)
  def end(w=1):
@@ -50,31 +50,31 @@ def run(path):
    assert g["END_CALLOUT"] is before
 
  # Final goal before the next state update.
- start();E("GoalScored",{"MatchGuid":"m","Scorer":{"Name":"BMG","TeamNum":1},"GoalSpeed":50})
- E("GoalScored",{"MatchGuid":"m","Scorer":{"Name":"BMG","TeamNum":1},"GoalSpeed":50})
+ start();E("GoalScored",{"MatchGuid":"m","Scorer":{"Name":"DemoPlayer","TeamNum":1},"GoalSpeed":50})
+ E("GoalScored",{"MatchGuid":"m","Scorer":{"Name":"DemoPlayer","TeamNum":1},"GoalSpeed":50})
  state(2,0)
  assert g["ANN"]["score"]=={0:0,1:2}
- E("GoalScored",{"MatchGuid":"m","Scorer":{"Name":"BMG","TeamNum":1},"GoalSpeed":50})
+ E("GoalScored",{"MatchGuid":"m","Scorer":{"Name":"DemoPlayer","TeamNum":1},"GoalSpeed":50})
  assert end()=="flawless_victory"
 
  r=g["random"].random
  try:
   for value,want in [(0,"babality"),(.199,"babality"),(.2,"annihilated"),(.349,"annihilated"),(.35,"fatality"),(.99,"fatality")]:
    start();clear();g["random"].random=lambda v=value:v
-   g["_trigger_demo_sound"]("BMG","Opponent")
+   g["_trigger_demo_sound"]("DemoPlayer","Opponent")
    assert clips()==[want],(value,clips())
-  clear();g["_trigger_demo_sound"]("Opponent","BMG");assert clips()==["humiliation"]
+  clear();g["_trigger_demo_sound"]("Opponent","DemoPlayer");assert clips()==["humiliation"]
   clear();g["_trigger_demo_sound"]("Opponent","Other");assert clips()==[]
 
   start();clear()
   g["random"].random=lambda:.099
-  E("GoalScored",{"Scorer":{"Name":"BMG","TeamNum":1},"GoalSpeed":50})
+  E("GoalScored",{"Scorer":{"Name":"DemoPlayer","TeamNum":1},"GoalSpeed":50})
   assert clips()==["toasty"]
   clear();g["random"].random=lambda:.10
-  E("GoalScored",{"Scorer":{"Name":"BMG","TeamNum":1},"GoalSpeed":50});assert clips()==[]
+  E("GoalScored",{"Scorer":{"Name":"DemoPlayer","TeamNum":1},"GoalSpeed":50});assert clips()==[]
   g["random"].random=lambda:0
   E("GoalScored",{"Scorer":{"Name":"Opponent","TeamNum":0},"GoalSpeed":50});assert clips()==[]
-  E("GoalScored",{"Scorer":{"Name":"BMG","TeamNum":1},"BallLastTouch":{"Player":{"Name":"BMG","TeamNum":0}},"GoalSpeed":50})
+  E("GoalScored",{"Scorer":{"Name":"DemoPlayer","TeamNum":1},"BallLastTouch":{"Player":{"Name":"DemoPlayer","TeamNum":0}},"GoalSpeed":50})
   assert clips()==[]
 
   start();clear()

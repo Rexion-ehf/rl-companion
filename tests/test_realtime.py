@@ -64,7 +64,7 @@ class RealtimeTest(unittest.TestCase):
                                       "Game": {"bHasWinner": True}})
         self.assertEqual(self.rt.snapshot()["mode"], "last")
         self.assertEqual(len([x for x in self.logs if x.startswith("FieldProbe ")]), 1)
-        self.assertEqual(self.rt.probe_snapshot()["BoostPickup"]["BMG"], 1)
+        self.assertEqual(self.rt.probe_snapshot()["BoostPickup"]["You"], 1)
         restored = Realtime(self.tmp.name, self.identity, self.logs.append)
         self.assertEqual(restored.snapshot(), self.rt.snapshot())
         self.assertIsNotNone(restored.get_history("A"))
