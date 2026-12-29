@@ -9,6 +9,12 @@ The project version lives in the [`VERSION`](VERSION) file. The deterministic pl
 analyzer keeps its own algorithm version (`rl_playstyle.VERSION`), which is independent
 of the project version.
 
+## [1.1.2] - 2026-12-29
+
+### Changed
+- **Live tab:** removed the Events panel and expanded Air & Positioning to use its space, with wider, taller bars and larger high-contrast labels and values.
+- At the start of a match, Air & Positioning shows a clear waiting-for-first-touch status and labels any values from the previous replay until live touches arrive.
+
 ## [1.1.1] - 2026-12-28
 
 ### Fixed

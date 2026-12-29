@@ -662,6 +662,38 @@ button.oprow{appearance:none;border:0;font-family:inherit;color:inherit;text-ali
 #aud-status.ok{border-color:#3ddc84;color:#b9f6d3}
 #aud-status.bad{border-color:#ff5c5c;color:#ffc9c9}
 #aud-status.info{border-color:#facc15;color:#fde68a}
+/* ---------- v1.1.2: Live Events removed; larger Air & Positioning */
+#v-live .lv-side{flex:0 0 49vw}
+#v-live .tlpanel .rp-phead{flex-wrap:wrap;row-gap:.3vh}
+#v-live .tlpanel .tl-legend{flex:1 1 auto;flex-wrap:wrap;justify-content:flex-start;row-gap:.3vh;overflow:visible}
+#live-air-panel{flex:1 1 0;min-height:0;background:#0e1422;border:.3vh solid #64748b;padding:.8vh .85vw .7vh;color:#fff;gap:.65vh}
+#live-air-panel.waiting{border-color:#facc15}
+#live-air-panel.is-live{border-color:#c084fc}
+#live-air-panel .rp-phead{flex:none;flex-wrap:wrap;gap:.25vh .6vw;margin:0}
+#live-air-panel .rp-phead h2{font-size:1.35rem;line-height:1.15;color:#fff;font-weight:900;letter-spacing:.01em;white-space:nowrap}
+#live-air-panel .air-src{font-size:.92rem;line-height:1.2;color:#e2e8f0;font-weight:800;white-space:nowrap;overflow:visible;text-overflow:clip}
+#live-air-panel.waiting .air-src{background:#3b3008;color:#fde047;border-radius:.6vh;padding:.25vh .6vw;font-size:1rem}
+#live-air-panel.is-live .air-src{color:#4ade80}
+#live-air-panel .air-bars{flex:1 1 0;min-height:0;display:flex;flex-direction:column;justify-content:space-evenly;gap:.7vh;margin:0}
+#live-air-panel .la-row{flex:1 1 0;min-height:0;display:flex;flex-direction:column;justify-content:center;gap:.45vh}
+#live-air-panel .la-row.la-air{flex:1.2 1 0;padding:.4vh .5vw;background:#241534;border:.2vh solid #a855f7;border-radius:1vh}
+#live-air-panel .la-top{display:flex;align-items:center;gap:.6vw;min-width:0;flex:none;line-height:1.15}
+#live-air-panel .la-name{flex:0 0 7.3vw;font-size:1.05rem;font-weight:900;color:#fff;white-space:nowrap}
+#live-air-panel .la-name small{display:block;font-size:.9rem;color:#fff;line-height:1.1}
+#live-air-panel .la-track{position:relative;display:flex;flex:1 1 0;height:auto;min-height:0;max-height:6vh;background:#293449;border:.15vh solid #64748b;border-radius:.8vh;overflow:hidden;gap:1px}
+#live-air-panel .la-avg{position:absolute;right:.5vw;top:50%;transform:translateY(-50%);background:#07090f;color:#fff;border-radius:.5vh;padding:.1vh .55vw;font-size:1rem;font-weight:900;line-height:1.2;white-space:nowrap}
+#live-air-panel .la-seg{height:100%;min-width:0;flex:0 1 auto}
+#live-air-panel .la-vals{flex:1;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:.4vw;font-size:1rem;line-height:1.15;font-weight:800;color:#fff;white-space:nowrap}
+#live-air-panel .la-val{display:inline-flex;align-items:center;gap:.3vw}
+#live-air-panel .la-val i{display:inline-block;width:.75rem;height:.75rem;border-radius:.3vh;flex:none}
+#live-air-panel .la-val b{font-weight:900;font-size:1.08rem}
+#live-air-panel .la-val.la-high{background:#f0abfc;color:#17051f;border-radius:.6vh;padding:.2vh .5vw;font-size:1rem}
+#live-air-panel .la-val.la-high b{font-size:1.25rem;font-weight:900}
+#live-air-panel .la-waitmsg{font-size:1rem;font-weight:800;color:#fff}
+#live-air-panel .air-trend{flex:none;background:#1e293b;color:#fff;font-size:.92rem;line-height:1.2;font-weight:700;padding:.5vh .6vw;margin:0;gap:.5vw;white-space:nowrap}
+#live-air-panel .air-trend b{color:#f5d0fe}
+#live-air-panel .air-trend .up{color:#4ade80}
+#live-air-panel .air-trend .dn{color:#fda4af}
 </style></head>
 <body>
 <div id="app">
@@ -687,13 +719,9 @@ button.oprow{appearance:none;border:0;font-family:inherit;color:inherit;text-ali
         </div>
       </div>
       <div class="lv-side">
-        <div class="evpanel">
-          <div class="rp-phead"><h2>Events</h2><span id="ev-cnt" style="font-size:0.66rem;color:var(--dim)"></span></div>
-          <div class="evlist" id="evlist"></div>
-        </div>
         <div class="airpanel" id="live-air-panel">
           <div class="rp-phead"><h2>Air &amp; Positioning <small style="color:#f0abfc;font-weight:800">You</small></h2><span class="air-src" id="live-air-src">–</span></div>
-          <div class="air-bars" id="live-air-bars"></div>
+          <div class="air-bars" id="live-air-bars"><div class="la-waitmsg">Loading air and positioning…</div></div>
           <div class="air-trend" id="live-air-trend"></div>
         </div>
       </div>
@@ -1268,53 +1296,76 @@ function renderBoostStats(d, elId){
   el.innerHTML = '<table class="bstable"><tr><th>Player</th><th>Avg</th><th>0 boost</th><th>Used</th><th>Coll.</th><th>Touch</th></tr>' + (rows || '<tr><td class="na" colspan="6">No boost data yet</td></tr>') + '</table>';
 }
 function renderLiveAir(d){
-  var el = $("live-air-bars"), srcEl = $("live-air-src"), trEl = $("live-air-trend");
+  var el = $("live-air-bars"), srcEl = $("live-air-src"), trEl = $("live-air-trend"), panel = $("live-air-panel");
   if (!el) return;
   var la = (state && state.live_air) || (d && d.live_air) || null;
-  if (!la || la.mode === "empty") {
-    if (srcEl) srcEl.textContent = la ? la.label : "No data";
-    el.innerHTML = '<div class="empty" style="font-size:0.74rem">Waiting for ball touches or analyzed replay…</div>';
-    if (trEl) trEl.innerHTML = "";
-    return;
-  }
-  if (srcEl) srcEl.textContent = la.label || "";
+  var active = !!(state ? state.in_match : (d && d.in_match));
+  var empty = !la || la.mode === "empty";
+  var isLive = !empty && la.mode === "live_touches";
+  var waiting = active && !isLive;
+  la = la || {};
   var air = la.air || {}, pos = la.positioning || {};
-  var ha = Number(air.pct_high_air || 0), lowA = Number(air.pct_low_air || 0), gr = Number(air.pct_ground || 0);
+  function num(v){ var n = Number(v); return isFinite(n) ? Math.max(0, n) : 0; }
+  var ha = num(air.pct_high_air), lowA = num(air.pct_low_air), gr = num(air.pct_ground);
+  if (panel) {
+    panel.classList.toggle("waiting", waiting);
+    panel.classList.toggle("is-live", isLive);
+  }
+  if (srcEl) {
+    if (waiting) {
+      srcEl.textContent = empty ? "Waiting for first touch" :
+        "Waiting for first touch";
+    } else {
+      srcEl.textContent = empty ? (la.label || "No data yet") : (la.label || "");
+    }
+  }
+
+  function row(name, segs, opts){
+    opts = opts || {};
+    var segments = segs.map(function(s){
+      var v = empty ? 0 : num(s.v);
+      var width = empty ? 0 : Math.max(v, s.high && v > 0 ? 3 : 0);
+      return '<div class="la-seg" style="width:' + width.toFixed(1) + '%;background:' + s.c + '" title="' + esc(s.lbl + " " + (empty ? "–" : v.toFixed(1) + "%")) + '"></div>';
+    }).join("");
+    var vals = segs.map(function(s){
+      var v = num(s.v);
+      var value = empty ? "–" : (s.high ? v.toFixed(1) : String(Math.round(v))) + "%";
+      return '<span class="la-val' + (s.high ? ' la-high' : '') + '">' + (s.high ? '' : '<i style="background:' + s.c + '"></i>') + esc(s.lbl) + ' <b>' + value + '</b></span>';
+    }).join("");
+    return '<div class="la-row' + (opts.air ? ' la-air' : '') + '"><div class="la-top"><span class="la-name">' + esc(name) +
+      '</span><div class="la-vals">' + vals + '</div></div><div class="la-track">' + segments +
+      (opts.total ? '<span class="la-avg">avg ' + esc(opts.total) + '</span>' : '') + '</div></div>';
+  }
+
   var rows = [];
-  // Air row (highlighted for High Air goal)
-  rows.push(
-    '<div class="rp-brow hi-air"><span class="rp-blbl">Air</span><div class="rp-btrack">' +
-      '<div class="rp-seg" style="width:' + gr.toFixed(1) + '%;background:#64748b">' + (gr >= 14 ? "Gnd " + Math.round(gr) + "%" : "") + '</div>' +
-      '<div class="rp-seg" style="width:' + lowA.toFixed(1) + '%;background:#38bdf8">' + (lowA >= 12 ? "Low " + Math.round(lowA) + "%" : (lowA >= 6 ? Math.round(lowA) + "%" : "")) + '</div>' +
-      '<div class="rp-seg" style="width:' + Math.max(ha, ha > 0 ? 4 : 0).toFixed(1) + '%;background:#e879f9;color:#12051c">' + (ha >= 6 ? "Hi " + ha.toFixed(1) + "%" : (ha > 0 ? ha.toFixed(0) + "%" : "")) + '</div>' +
-    '</div><span class="rp-bsub" style="color:#f0abfc;font-weight:900">Hi ' + ha.toFixed(1) + '%</span></div>'
-  );
-  // Thirds
-  rows.push(barRow("Thirds", [
+  rows.push(row("Air", [
+    {lbl:"Ground", v:gr, c:"#cbd5e1"},
+    {lbl:"Low air", v:lowA, c:"#38bdf8"},
+    {lbl:"High air", v:ha, c:"#e879f9", high:true}
+  ], {air:true}));
+  rows.push(row("Thirds", [
     {lbl:"Def", v:pos.pct_def_third, c:"#4fc3f7"},
     {lbl:"Mid", v:pos.pct_mid_third, c:"#ffd54f"},
-    {lbl:"Off", v:pos.pct_off_third, c:"#ff8a1f"}
-  ], Math.round(pos.pct_def_third || 0) + "/" + Math.round(pos.pct_mid_third || 0) + "/" + Math.round(pos.pct_off_third || 0)));
-  // Halves
-  rows.push(barRow("Halves", [
-    {lbl:"Own", v:pos.pct_own_half, c:"#2f8cff", light:true},
-    {lbl:"Opp", v:pos.pct_opp_half, c:"#ff8a1f"}
-  ], Math.round(pos.pct_own_half || 0) + "% own"));
-  // Ball speed (live touches) or Speed (replay fallback)
-  if (la.ball_speed) {
-    var bs = la.ball_speed;
-    rows.push(barRow("Ball spd", [
-      {lbl:"Slow", v:bs.pct_slow, c:"#64748b", light:true},
+    {lbl:"Off", v:pos.pct_off_third, c:"#ff9f43"}
+  ]));
+  rows.push(row("Halves", [
+    {lbl:"Own", v:pos.pct_own_half, c:"#60a5fa"},
+    {lbl:"Opponent", v:pos.pct_opp_half, c:"#ff9f43"}
+  ]));
+  if (la.ball_speed || (empty && waiting)) {
+    var bs = la.ball_speed || {};
+    rows.push(row("Ball spd", [
+      {lbl:"Slow", v:bs.pct_slow, c:"#cbd5e1"},
       {lbl:"Fast", v:bs.pct_fast, c:"#ffb300"},
       {lbl:"Hard", v:bs.pct_hard, c:"#c58bff"}
-    ], (bs.avg_kmh || 0).toFixed(0) + " km/h"));
-  } else if (la.speed) {
-    var sp = la.speed;
-    rows.push(barRow("Speed", [
-      {lbl:"Slow", v:sp.pct_slow, c:"#64748b", light:true},
+    ], {total:empty ? "–" : num(bs.avg_kmh).toFixed(0) + " km/h"}));
+  } else if (la.speed || empty) {
+    var sp = la.speed || {};
+    rows.push(row("Speed", [
+      {lbl:"Slow", v:sp.pct_slow, c:"#cbd5e1"},
       {lbl:"Boost", v:sp.pct_boost_speed, c:"#ffb300"},
       {lbl:"Super", v:sp.pct_supersonic, c:"#c58bff"}
-    ], (sp.avg_kmh || 0).toFixed(0) + " km/h"));
+    ], {total:empty ? "–" : num(sp.avg_kmh).toFixed(0) + " km/h"}));
   }
   el.innerHTML = rows.join("");
   if (trEl) {
@@ -1323,15 +1374,18 @@ function renderLiveAir(d){
       var diff = ha - tr.avg_high_air;
       var cls = diff >= 0 ? "up" : "dn";
       var arrow = diff >= 0 ? "&#9650; +" : "&#9660; ";
-      trEl.innerHTML = '<span>High-air goal · last ' + tr.n + ' avg <b>' + tr.avg_high_air.toFixed(1) + '%</b> (best ' + tr.best_high_air.toFixed(1) + '%)</span>' +
-        '<span class="' + cls + '">' + arrow + Math.abs(diff).toFixed(1) + '%</span>';
+      if (waiting) {
+        trEl.innerHTML = '<span>Previous replay values · last ' + esc(tr.n) + ' high-air avg <b>' + Number(tr.avg_high_air).toFixed(1) + '%</b> · best <b>' + Number(tr.best_high_air).toFixed(1) + '%</b></span>';
+      } else {
+      trEl.innerHTML = '<span>High air · last ' + esc(tr.n) + ': avg <b>' + Number(tr.avg_high_air).toFixed(1) + '%</b> · best <b>' + Number(tr.best_high_air).toFixed(1) + '%</b></span>' +
+        (empty ? '' : '<span class="' + cls + '">' + arrow + Math.abs(diff).toFixed(1) + '%</span>');
+      }
     } else {
-      trEl.innerHTML = '<span>High-air focus · crossbar height &ge; 642 UU</span>';
+      trEl.innerHTML = waiting && !empty ? '<span>Showing previous replay values</span>' : '<span>High-air focus · crossbar height &ge; 642 UU</span>';
     }
   }
 }
 function renderLiveExtra(d){
-  renderEvents(d);
   renderLiveAir(d);
 }
 
