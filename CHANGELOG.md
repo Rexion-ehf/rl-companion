@@ -9,6 +9,12 @@ The project version lives in the [`VERSION`](VERSION) file. The deterministic pl
 analyzer keeps its own algorithm version (`rl_playstyle.VERSION`), which is independent
 of the project version.
 
+## [1.1.3] - 2026-12-29
+
+### Changed
+- **Live tab:** all text in Air & Positioning now uses normal font weight at the same font sizes.
+- Made the player strip one line taller, with slightly larger player names, scores and stats. Moved previous-match information to its own line and added boost and touches for your player when available.
+
 ## [1.1.2] - 2026-12-29
 
 ### Changed
