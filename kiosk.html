@@ -710,6 +710,13 @@ button.oprow{appearance:none;border:0;font-family:inherit;color:inherit;text-ali
 #v-live .pc .pc-extra .badge.h2{display:inline-block;flex:0 1 auto;min-width:0;max-width:100%;font-size:.7rem;font-weight:600;line-height:1.15;padding:.05vh .3vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #v-live .pc .pc-extra .badge.rk,#v-live .pc .pc-extra .badge.cr{display:none}
 #v-live .pc .pc-extra b{color:var(--txt)}
+
+/* ---------- v1.2.0: announcer overlay */
+#announcer-overlay{position:fixed;inset:0;z-index:1100;display:none;align-items:center;justify-content:center;pointer-events:none;background:radial-gradient(ellipse at center,rgba(25,0,0,.72),rgba(0,0,0,.30) 65%,transparent 85%);overflow:hidden}
+#announcer-overlay.on{display:flex}
+#announcer-overlay span{display:block;max-width:94vw;padding:2vh 1vw;text-align:center;text-transform:uppercase;font-family:Impact,"Arial Black","Arial Narrow",sans-serif;font-size:clamp(2.5rem,10.5vw,9rem);font-weight:900;font-style:italic;line-height:1.05;letter-spacing:.025em;color:#f5b52e;background:linear-gradient(180deg,#fff4a3 0%,#ffd447 25%,#f28c0a 48%,#d71908 53%,#ff4615 75%,#9e0900 100%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 .5vh 0 #430000) drop-shadow(.4vw 0 0 #2b0000) drop-shadow(-.2vw 0 0 #2b0000) drop-shadow(0 0 2vh #ffb000);animation:announcer-hit 2s ease-out both;overflow-wrap:anywhere}
+@keyframes announcer-hit{0%{opacity:0;transform:scale(1.65) rotate(-4deg)}12%{opacity:1;transform:scale(.96) rotate(-3deg)}22%{transform:scale(1) rotate(-3deg)}82%{opacity:1;transform:scale(1) rotate(-3deg)}100%{opacity:0;transform:scale(1.04) rotate(-3deg)}}
+@media(prefers-reduced-motion:reduce){#announcer-overlay span{animation:none}}
 </style></head>
 <body>
 <div id="app">
@@ -2959,6 +2966,233 @@ if ($("btn-voice-test")) $("btn-voice-test").addEventListener("click", function(
   audStatus("Voice test: generating speech..." + (voiceOn ? "" : " (VOICE toggle is OFF; test plays anyway)"), "info", 10000);
   audPlay("/tts?text=" + encodeURIComponent(AUD_TEST_TEXT), "Voice test", {show: true});
 });
+
+
+/* ---------------- v1.2.0: serialized announcer, overlays and coaching voice */
+var annQueue = [];
+var annBusy = false;
+var annCurrent = null;
+var annOverlayTimer = null;
+var annLabels = {
+  flawless_victory: "FLAWLESS VICTORY",
+  fatality: "FATALITY",
+  babality: "BABALITY",
+  finish_him: "FINISH HIM!",
+  toasty: "TOASTY!"
+};
+var annDelay = function(ms){ return new Promise(function(resolve){ setTimeout(resolve, ms); }); };
+
+function annAllowed(kind, isNewAnnouncer){
+  if (kind === "voice") return voiceOn && params.get("voice") !== "0";
+  if (!sfxOn || params.get("sound") === "0") return false;
+  // The new spoken announcer clips also honor an explicit voice=0 URL.
+  if (isNewAnnouncer && params.get("voice") === "0") return false;
+  return true;
+}
+function annOverlay(label){
+  var el = $("announcer-overlay");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "announcer-overlay";
+    el.setAttribute("role", "status");
+    el.setAttribute("aria-live", "polite");
+    document.body.appendChild(el);
+  }
+  if (annOverlayTimer) clearTimeout(annOverlayTimer);
+  el.className = "";
+  el.textContent = "";
+  var span = document.createElement("span");
+  span.textContent = label;
+  el.appendChild(span);
+  void el.offsetWidth;
+  el.className = "on";
+  annOverlayTimer = setTimeout(function(){ el.className = ""; }, 2000);
+}
+function annMedia(url, item){
+  return new Promise(function(resolve){
+    var a, timer = null, done = false;
+    function finish(ok, err){
+      if (done) return;
+      done = true;
+      if (timer) clearTimeout(timer);
+      if (annCurrent && annCurrent.audio === a) annCurrent.audio = null;
+      if (item.test || item.voiceTest) {
+        var prefix=item.voiceTest ? "Voice test: " : "SFX test: " + item.label + " ";
+        if (ok && !err) audStatus(prefix + "played OK" + (a && isFinite(a.duration) ? " (" + a.duration.toFixed(1) + " s)" : ""), "ok", 8000);
+        else if (err) audStatus("SFX test: " + item.label + " - " + audErrText(err,a), "bad", 12000);
+      }
+      resolve(ok);
+    }
+    try {
+      a = new Audio(url);
+      a.preload = "auto";
+      a.volume = 1.0;
+      if (annCurrent) {
+        annCurrent.audio = a;
+        annCurrent.cancel = function(){ try { a.pause(); } catch(e){} finish(false); };
+      }
+      a.addEventListener("ended", function(){ finish(true); });
+      a.addEventListener("error", function(){ finish(false, new Error("media error code " + (a.error ? a.error.code : "?"))); });
+      a.addEventListener("loadedmetadata", function(){
+        if (done) return;
+        clearTimeout(timer);
+        timer = setTimeout(function(){ try { a.pause(); } catch(e){} finish(false,new Error("audio playback timed out")); },
+          Math.max(5000, ((isFinite(a.duration) ? a.duration : 15) + 3) * 1000));
+      });
+      timer = setTimeout(function(){ try { a.pause(); } catch(e){} finish(false,new Error("audio playback timed out")); }, 30000);
+      if (item.test) audStatus("SFX test: " + item.label + " loading...", "info", 8000);
+      var pr = a.play();
+      if (pr && pr.catch) pr.catch(function(e){ finish(false,e); });
+    } catch(e) { finish(false,e); }
+  });
+}
+function annFallback(text){
+  return new Promise(function(resolve){
+    var done=false, timer;
+    function finish(){ if(done)return; done=true; clearTimeout(timer); resolve(); }
+    if (!window.speechSynthesis) { finish(); return; }
+    try {
+      var u=new SpeechSynthesisUtterance(text);
+      u.lang="en-US";
+      u.onend=finish; u.onerror=finish;
+      timer=setTimeout(function(){ try{window.speechSynthesis.cancel();}catch(e){} finish(); },30000);
+      annCurrent.cancel=function(){ try{window.speechSynthesis.cancel();}catch(e){} finish(); };
+      window.speechSynthesis.speak(u);
+    } catch(e){ finish(); }
+  });
+}
+async function annRun(){
+  if (annBusy) return;
+  annBusy=true;
+  try {
+    while(annQueue.length){
+      var item=annQueue.shift();
+      annCurrent=item;
+      try {
+        if(item.kind==="voice"){
+          if(item.voiceTest || annAllowed("voice")){
+            var ok=await annMedia("/tts?text="+encodeURIComponent(item.text),item);
+            if(!ok && !item.cancelled && !item.voiceTest && annAllowed("voice")) await annFallback(item.text);
+          }
+        } else {
+          var label=item.ev.announcer ? (annLabels[item.ev.clip] || item.ev.label) : null;
+          var visual=label ? (annOverlay(label),annDelay(2000)) : Promise.resolve();
+          var allowed=annAllowed("sfx",!!item.ev.announcer);
+          // Keep the original diagnostic behavior of the first SFX TEST clip.
+          if(item.test && item.ev.clip==="annihilated") allowed=true;
+          if(allowed){
+            await annMedia("/sounds/"+encodeURIComponent(item.ev.clip)+".wav",item);
+          } else if(item.test){
+            audStatus("SFX test: "+item.label+" (muted)","info",8000);
+          }
+          if(label) await visual;
+        }
+      } catch(e) {}
+      annCurrent=null;
+      if(annQueue.length) await annDelay(120);
+    }
+  } finally {
+    annCurrent=null;
+    annBusy=false;
+  }
+}
+function annEnqueue(item){
+  item.label=item.label || (item.ev && (item.ev.label || item.ev.clip)) || "";
+  annQueue.push(item);
+  annRun();
+}
+playDemoClip=function(ev){
+  if(!ev || !ev.clip)return;
+  if(!ev.announcer && !annAllowed("sfx"))return;
+  annEnqueue({kind:"sfx",ev:ev});
+};
+speakText=function(txt){
+  if(!annAllowed("voice") || !txt)return;
+  annEnqueue({kind:"voice",text:txt});
+};
+
+// Suppress audio immediately when the corresponding toggle is switched off.
+["btn-sfx","btn-voice"].forEach(function(id){
+  if($(id)) $(id).addEventListener("click",function(){
+    var item=annCurrent;
+    if(!item)return;
+    if((item.kind==="voice" && !voiceOn && !item.voiceTest) ||
+       (item.kind==="sfx" && !sfxOn && !(item.test && item.ev.clip==="annihilated"))){
+      item.cancelled=true;
+      if(item.cancel)item.cancel();
+    }
+  });
+});
+
+var annCycle=["annihilated","flawless_victory","fatality","babality","finish_him","toasty"];
+var annCycleIndex=0;
+if($("btn-sfx-test")){
+  var oldTest=$("btn-sfx-test");
+  var newTest=oldTest.cloneNode(true);
+  oldTest.parentNode.replaceChild(newTest,oldTest);
+  newTest.title="Cycle through announcer sounds";
+  newTest.addEventListener("click",function(e){
+    e.stopPropagation();
+    audUnlock("test");
+    if(annQueue.some(function(i){return i.test;})){
+      audStatus("SFX test: a test is already queued","info",3000);
+      return;
+    }
+    var clip=annCycle[annCycleIndex++ % annCycle.length];
+    annEnqueue({kind:"sfx",test:true,ev:{clip:clip,label:annLabels[clip] || "ANNIHILATED!",announcer:!!annLabels[clip]}});
+  });
+}
+var annPreviousShow=showEndCallout;
+showEndCallout=function(co){
+  if(!co)return;
+  var display=Object.assign({},co,{speech_text:""});
+  annPreviousShow(display);
+  if(co.announcer){
+    // Discard earlier match effects that have not started; victory comes first after current audio.
+    annQueue=annQueue.filter(function(i){return i.kind==="voice" || i.victory || i.test;});
+    annEnqueue({kind:"sfx",ev:co.announcer,victory:true});
+  }
+  if(co.speech_text)speakText(co.speech_text);
+};
+
+// If a final result arrives while nothing was queued, the queue still remains serial.
+var annSeenIds=new Set();
+var annInitial=true;
+render=function(d){
+  _origRender(d);
+  if(!d)return;
+  var events=Array.isArray(d.sound_events) ? d.sound_events : (d.sound_event ? [d.sound_event] : []);
+  events.forEach(function(ev){
+    if(!ev || annSeenIds.has(ev.id))return;
+    annSeenIds.add(ev.id);
+    var age=Date.now()-Number(ev.id);
+    if((!annInitial && age<60000) || (annInitial && age>=0 && age<10000)) playDemoClip(ev);
+  });
+  if(annSeenIds.size>200){
+    var keep=new Set(events.map(function(ev){return ev.id;}));
+    annSeenIds=keep;
+  }
+  if(d.end_callout && d.end_callout.id!==lastCalloutId){
+    var firstCo=(lastCalloutId===null);
+    lastCalloutId=d.end_callout.id;
+    var coAge=Date.now()-Number(d.end_callout.id);
+    if(!firstCo || (coAge>=0 && coAge<20000))showEndCallout(d.end_callout);
+  }
+  annInitial=false;
+};
+
+// Route voice tests through the same queue as live sounds.
+if($("btn-voice-test")){
+ var oldVoice=$("btn-voice-test");
+ var newVoice=oldVoice.cloneNode(true);
+ oldVoice.parentNode.replaceChild(newVoice,oldVoice);
+ newVoice.addEventListener("click",function(e){
+   e.stopPropagation();
+   audUnlock("test");
+   audStatus("Voice test: generating speech..." + (voiceOn ? "" : " (VOICE toggle is OFF; test plays anyway)"),"info",10000);
+   annEnqueue({kind:"voice",voiceTest:true,text:AUD_TEST_TEXT});
+ });
+}
 
 rotRestart();
 })();

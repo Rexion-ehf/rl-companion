@@ -132,6 +132,40 @@ Query parameters supported by `/kiosk`:
 - `?nocursor=1` — hides the mouse cursor
 - `?rotate=15` — auto-rotates tabs every `15` seconds when no match is live (pauses on touch and automatically snaps to **Live** when a match starts)
 
+## Raspberry Pi HDMI Audio
+
+If a USB-powered display resets when playing loud audio, reduce the Pi's HDMI output. Use a separate power supply for the display to restore full volume. The following `~/.asoundrc` routes audio to the second HDMI port (`vc4hdmi1`; use `vc4hdmi0` for the first):
+
+```text
+pcm.!default {
+    type plug
+    slave.pcm {
+        type softvol
+        slave.pcm "hdmi:CARD=vc4hdmi1,DEV=0"
+        control {
+            name "RL Kiosk Volume"
+            card vc4hdmi1
+        }
+        min_dB -51.0
+        max_dB 0.0
+        resolution 256
+    }
+}
+ctl.!default {
+    type hw
+    card vc4hdmi1
+}
+```
+
+Play a silent stream once to create the control, then set the volume before starting audio. Restore this setting on each kiosk start if ALSA does not preserve it:
+
+```bash
+head -c 96000 /dev/zero | aplay -q -D default -t raw -f S16_LE -r 48000 -c 2
+amixer -c vc4hdmi1 cset name='RL Kiosk Volume' 203,203
+```
+
+This sets the output to approximately 30% (-10.4 dB). To restore full output volume later, change both the control and any kiosk startup command that sets it to 255,255.
+
 ## Configuration
 
 Settings are loaded in order of precedence: **environment variables** → **`config.json`** (`RL_CONFIG`, `./config.json`, or `<data_dir>/config.json`) → **OS-aware defaults**.
@@ -211,3 +245,19 @@ MIT — see [LICENSE](LICENSE).
 
 - **Demo announcer clips:** served from sounds/ (or a custom directory via RL_SOUNDS_DIR / sounds_dir in config.json). Drop in your own .wav files named annihilated.wav, denied.wav, dominated.wav, double_kill.wav, triple_kill.wav, rampage.wav, and humiliation.wav to override defaults. Mute with ?sound=0 or the top-bar **SFX** toggle.
 - **End-of-match voice debrief:** served from GET /tts using optional user-space Piper TTS (RL_PIPER_BIN, RL_PIPER_MODEL), falling back to browser speechSynthesis. Disable with ?voice=0 or the top-bar **VOICE** toggle.
+
+### Match Announcer
+
+Generate original announcer clips into the sounds directory with the existing Piper and ffmpeg dependencies:
+
+```bash
+python3 scripts/generate_announcer.py ~/rl-stats/sounds
+```
+
+- **FLAWLESS VICTORY:** your team wins and the opponents scored no goals.
+- **FATALITY:** 65% of your demolitions; 15% play the existing ANNIHILATED clip and 20% play **BABALITY**.
+- **BABALITY:** also plays when your team wins by four or more goals, unless the victory was flawless.
+- **FINISH HIM!:** once per match when your team leads with 30 seconds or less remaining in regulation.
+- **TOASTY!** has a 10% chance on each of your goals.
+
+Each new announcement displays a two-second overlay. The SFX toggle and `?sound=0` mute sound effects; `?voice=0` mutes the coaching voice and the new spoken announcer clips. Overlays remain visible when muted. Victory announcements finish before the end-of-match coaching voice starts. **SFX TEST** cycles through Annihilated and the five new announcements.

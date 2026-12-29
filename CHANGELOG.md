@@ -9,6 +9,16 @@ The project version lives in the [`VERSION`](VERSION) file. The deterministic pl
 analyzer keeps its own algorithm version (`rl_playstyle.VERSION`), which is independent
 of the project version.
 
+## [1.2.0] - 2026-12-29
+
+### Added
+- Original generated announcer clips with red and gold overlays: Flawless Victory, Fatality, Babality, Finish Him! and Toasty!
+- SFX TEST cycles through all announcer clips.
+- Sound effects and end-of-match coaching are queued so they do not overlap; victory announcements play before the coaching voice.
+
+### Fixed
+- Documented reduced HDMI output for USB-powered Raspberry Pi displays that reset when playing loud audio.
+
 ## [1.1.3] - 2026-12-29
 
 ### Changed

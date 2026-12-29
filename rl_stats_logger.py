@@ -8,7 +8,7 @@ and writes per-match files under ~/rl-stats/:
   index.jsonl                one line per finished/abandoned match
   logger.log                 connection log
 """
-import json, os, socket, sys, time, datetime, signal, threading
+import json, os, socket, sys, time, datetime, signal, threading, random
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rl_config
 import rl_version
@@ -1029,41 +1029,179 @@ def _trigger_demo_sound(attacker, victim):
             recent = [t for t in _MY_DEMO_TIMES if (now_t - t) <= 15.0]
             _MY_DEMO_TIMES[:] = recent
             cnt = _MY_DEMO_COUNT
-        if len(recent) >= 3:
-            clip, label = "triple_kill", "TRIPLE KILL!"
-        elif len(recent) == 2:
-            clip, label = "double_kill", "DOUBLE KILL!"
-        elif cnt >= 4:
-            clip, label = "rampage", "RAMPAGE!"
+        roll = random.random()
+        if roll < 0.20:
+            clip, label = "babality", ANNOUNCER_LABELS["babality"]
+        elif roll < 0.35:
+            clip, label = "annihilated", "ANNIHILATED!"
         else:
-            clip = _DEMO_CLIP_ROT[(cnt - 1) % len(_DEMO_CLIP_ROT)]
-            label = clip.replace("_", " ").upper() + "!"
+            clip, label = "fatality", ANNOUNCER_LABELS["fatality"]
     elif is_me(victim):
         clip, label = "humiliation", "HUMILIATION!"
     if clip:
-        SOUND_EVENT = {
+        _ann_record({
             "id": int(now_t * 1000),
             "ts": now().strftime("%H:%M:%S"),
             "clip": clip,
             "label": label,
             "attacker": attacker,
             "victim": victim,
-        }
+            "announcer": clip in ANNOUNCER_LABELS,
+        })
 
 
-def _trigger_end_callout(replay=None):
-    global END_CALLOUT
-    if rl_tts is None:
+
+# ---------------- v1.2.0: generated announcer callouts
+ANNOUNCER_LABELS = {
+    "flawless_victory": "FLAWLESS VICTORY",
+    "fatality": "FATALITY",
+    "babality": "BABALITY",
+    "finish_him": "FINISH HIM!",
+    "toasty": "TOASTY!",
+}
+ANNOUNCER_EVENTS = []
+_ANNOUNCER_LAST_ID = 0
+
+def _ann_new(guid=None, active=False, full=False):
+    return {"guid": guid or None, "active": active, "full": full, "ended": False,
+            "team": None, "score": {0: 0, 1: 0}, "goals": {0: 0, 1: 0},
+            "clock": None, "overtime": False, "finish": False, "replay": False}
+
+ANN = _ann_new()
+
+def _ann_record(event):
+    global SOUND_EVENT, _ANNOUNCER_LAST_ID
+    event = dict(event)
+    _ANNOUNCER_LAST_ID = max(int(event.get("id") or time.time() * 1000), _ANNOUNCER_LAST_ID + 1)
+    event["id"] = _ANNOUNCER_LAST_ID
+    SOUND_EVENT = event
+    ANNOUNCER_EVENTS.append(event)
+    del ANNOUNCER_EVENTS[:-20]
+    return event
+
+def _ann_make(clip):
+    n = time.time()
+    return {"id": int(n * 1000), "ts": now().strftime("%H:%M:%S"),
+            "clip": clip, "label": ANNOUNCER_LABELS[clip], "announcer": True}
+
+def _ann_emit(clip):
+    if ANNOUNCER_LABELS.get(clip):
+        _ann_record(_ann_make(clip))
+
+def _ann_track(guid):
+    global ANN
+    if guid and ANN["guid"] and guid != ANN["guid"]:
+        ANN = _ann_new(guid, active=True)
+    elif not ANN["active"] and not ANN["ended"]:
+        ANN["active"] = True
+    if guid and not ANN["guid"]:
+        ANN["guid"] = guid
+
+def _ann_finish():
+    if not ANN["active"] or ANN["ended"] or ANN["finish"] or ANN["replay"]:
         return
-    trend, _ = _get_air_trend_and_latest()
-    avg10 = trend["avg_high_air"] if trend else None
-    if replay is not None:
-        END_CALLOUT = rl_tts.build_end_callout(replay=replay, air_avg_10=avg10)
+    team = ANN["team"]
+    c = ANN["clock"]
+    if team not in (0, 1) or c is None or ANN["overtime"]:
+        return
+    try:
+        c = float(c)
+    except (TypeError, ValueError):
+        return
+    if 0 <= c <= 30 and ANN["score"][team] > ANN["score"][1 - team]:
+        ANN["finish"] = True
+        _ann_emit("finish_him")
+
+def _ann_state(d):
+    _ann_track(d.get("MatchGuid"))
+    if ANN["ended"]:
+        return
+    game = d.get("Game") or {}
+    ANN["replay"] = bool(game.get("bReplay"))
+    if ANN["replay"]:
+        return
+    for t in game.get("Teams") or []:
+        tn = t.get("TeamNum")
+        if tn in (0, 1) and "Score" in t:
+            score = int(t.get("Score") or 0)
+            if ANN["full"]:
+                score = max(score, ANN["goals"][tn])
+            ANN["score"][tn] = score
+    for p in d.get("Players") or []:
+        if is_me(p.get("Name")) and p.get("TeamNum") in (0, 1):
+            ANN["team"] = p["TeamNum"]
+            break
+    if "TimeSeconds" in game:
+        ANN["clock"] = game.get("TimeSeconds")
+    if "bOvertime" in game:
+        ANN["overtime"] = bool(game.get("bOvertime"))
+    _ann_finish()
+
+def _ann_goal(d):
+    if ANN["ended"]:
+        return
+    _ann_track(d.get("MatchGuid"))
+    sc = d.get("Scorer") or {}
+    team = sc.get("TeamNum")
+    if team in (0, 1):
+        ANN["goals"][team] += 1
+        if ANN["full"]:
+            ANN["score"][team] = max(ANN["score"][team], ANN["goals"][team])
+        else:
+            ANN["score"][team] += 1
+    _, _, own_goal = _goal_last_touch(d)
+    if is_me(pname(sc)) and pname(sc) and not own_goal:
+        if random.random() < 0.10:
+            _ann_emit("toasty")
+    _ann_finish()
+
+def _ann_end(d):
+    global ANN
+    guid = d.get("MatchGuid")
+    if guid and ANN["guid"] and guid != ANN["guid"]:
+        # Do not produce a result for a different match.
+        return None
+    if ANN["ended"]:
+        return None
+    ANN["ended"] = True
+    ANN["active"] = False
+    team = ANN["team"]
+    winner = d.get("WinnerTeamNum")
+    if team not in (0, 1) or winner not in (0, 1) or winner != team:
+        return None
+    mine, theirs = ANN["score"][team], ANN["score"][1 - team]
+    if mine <= theirs:
+        return None
+    if theirs == 0:
+        return _ann_make("flawless_victory")
+    if mine - theirs >= 4:
+        return _ann_make("babality")
+    return None
+
+
+def _trigger_end_callout(replay=None, victory=None):
+    global END_CALLOUT
+    if rl_tts is None and victory is None:
+        return
+    if rl_tts is not None:
+        trend, _ = _get_air_trend_and_latest()
+        avg10 = trend["avg_high_air"] if trend else None
+        if replay is not None:
+            callout = rl_tts.build_end_callout(replay=replay, air_avg_10=avg10)
+        else:
+            with LIVE_LOCK:
+                st = json.loads(json.dumps(LIVE))
+            st["live_air"] = _live_air_snapshot(True)
+            callout = rl_tts.build_end_callout(live_state=st, air_avg_10=avg10)
     else:
-        with LIVE_LOCK:
-            st = json.loads(json.dumps(LIVE))
-        st["live_air"] = _live_air_snapshot(True)
-        END_CALLOUT = rl_tts.build_end_callout(live_state=st, air_avg_10=avg10)
+        team = ANN["team"]
+        callout = {"id": int(time.time() * 1000), "result": "W",
+                   "score": [ANN["score"][0], ANN["score"][1]], "source": "live",
+                   "weaknesses": [], "positive": "", "speech_text": ""}
+    if victory:
+        callout = dict(callout)
+        callout["announcer"] = victory
+    END_CALLOUT = callout
     push(force=True)
 
 def live_snapshot():
@@ -1084,6 +1222,7 @@ def live_snapshot():
     d["h2h"] = h2h_cached()[1]
     d["live_air"] = _live_air_snapshot(bool(d.get("in_match")))
     d["sound_event"] = SOUND_EVENT
+    d["sound_events"] = list(ANNOUNCER_EVENTS)
     d["end_callout"] = END_CALLOUT
     if REPLAY_WATCHER is not None:
         try:
@@ -1197,9 +1336,16 @@ def live_update_state(d):
             "shots": p.get("Shots", 0), "demos": p.get("Demos", 0), "boost": p.get("Boost"),
             "touches": p.get("Touches"),
         } for p in d.get("Players") or []]
+    try:
+        _ann_state(d)
+    except Exception as e:
+        log(f"announcer state error: {e!r}")
     push()
 
 def live_event(ev, d):
+    global ANN
+    if ev == "MatchCreated":
+        ANN = _ann_new(d.get("MatchGuid"), active=True, full=True)
     if ev == "MatchCreated":
         with LIVE_LOCK:
             LIVE["in_match"] = True
@@ -1219,6 +1365,7 @@ def live_event(ev, d):
             sub += f"  [OG: {lt_name}]"
         set_toast("goal", "GOAL!", sub, sc.get("TeamNum"))
         set_event(f"GOAL! {sub}")
+        _ann_goal(d)
     elif ev == "StatfeedEvent":
         name = (d.get("EventName") or "")
         main = pname(d.get("MainTarget")); sec = pname(d.get("SecondaryTarget"))
@@ -1238,7 +1385,18 @@ def live_event(ev, d):
         set_event(f"{d.get('PlayerName')} joined")
     elif ev == "PlayerLeft":
         set_event(f"{d.get('PlayerName')} left")
+    elif ev == "ClockUpdatedSeconds":
+        _ann_track(d.get("MatchGuid"))
+        if not ANN["ended"]:
+            ANN["clock"] = d.get("TimeSeconds")
+            ANN["overtime"] = bool(d.get("bOvertime"))
+            _ann_finish()
     elif ev == "MatchEnded":
+        if ANN["ended"]:
+            return
+        victory = _ann_end(d)
+        ANN["ended"] = True
+        ANN["active"] = False
         w = d.get("WinnerTeamNum")
         with LIVE_LOCK:
             if w in (0, 1):
@@ -1248,7 +1406,7 @@ def live_event(ev, d):
         set_event(txt)
         global _LAST_MATCH_ENDED_TS
         _LAST_MATCH_ENDED_TS = time.time()
-        _trigger_end_callout()
+        _trigger_end_callout(victory=victory)
         with LIVE_LOCK:
             me = next((p for p in LIVE["players"] if is_me(p.get("name"))), None)
             t0, t1 = LIVE["teams"][0]["score"], LIVE["teams"][1]["score"]
@@ -1259,6 +1417,8 @@ def live_event(ev, d):
         else:
             set_toast("goal", "MATCH OVER", txt.replace("MATCH OVER: ", ""), None, 5000)
     elif ev == "MatchDestroyed":
+        ANN["active"] = False
+        ANN["ended"] = True
         with LIVE_LOCK:
             LIVE["in_match"] = False
     push(force=True)
