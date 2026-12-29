@@ -1430,7 +1430,7 @@ function renderLiveAir(d){
   }
 
   var rt = state && state.realtime;
-  var useRT = !!(active && rt && rt.mode === "live" && !(d && d.history));
+  var useRT = !!(rt && (rt.mode === "live" && active || rt.mode === "last") && !(d && d.history));
   var realCar = useRT && rt.car ? rt.car : null;
   var rtTouchMissing = false;
   if (useRT) {
@@ -1450,8 +1450,9 @@ function renderLiveAir(d){
       air=la.air; pos=la.positioning;
       ha=num(air.pct_high_air); lowA=num(air.pct_low_air); gr=num(air.pct_ground);
       empty=false; isLive=true; waiting=false;
-      if(panel){panel.classList.toggle("waiting",false);panel.classList.toggle("is-live",true);}
-      if(srcEl)srcEl.textContent=la.label;
+      var lastRT=rt.mode === "last";
+      if(panel){panel.classList.toggle("waiting",false);panel.classList.toggle("is-live",!lastRT);}
+      if(srcEl)srcEl.textContent=lastRT ? "Last match · car time and touches" : la.label;
     } else {
       la={trend:la.trend};
       air={};pos={};ha=0;lowA=0;gr=0;
