@@ -24,6 +24,7 @@ import rl_enrich
 import rl_kiosk_data
 import rl_replay_watcher
 import rl_playstyle
+import rl_realtime
 
 HOST = rl_config.STATS_HOST
 PORT = rl_config.STATS_PORT
@@ -277,11 +278,28 @@ class Match:
         except OSError:
             pass
 
+RT = None
+RT_LOCK = threading.Lock()
+
+def realtime():
+    global RT
+    with RT_LOCK:
+        if RT is None:
+            RT = rl_realtime.Realtime(
+                OUT, lambda: (set(ME_NAMES), set(ME_IDS)), log, persist=not REPLAY)
+        return RT
+
+
 class Logger:
     def __init__(self):
         self.match = None
 
     def close_match(self, reason):
+        if not str(reason).startswith("new match"):
+            try:
+                realtime().finish()
+            except Exception as e:
+                log(f"realtime close error: {e!r}")
         if not str(reason).startswith("new match"):
             tl_close(reason)
         if self.match and not self.match.ended:
@@ -300,6 +318,10 @@ class Logger:
 
     def handle(self, msg):
         ev, d = norm(msg)
+        try:
+            realtime().handle(ev, d)
+        except Exception as e:
+            log(f"realtime update error: {e!r}")
         try:
             if ev == "UpdateState":
                 live_update_state(d)
@@ -1221,6 +1243,8 @@ def live_snapshot():
     d["session"] = session_cached()
     d["h2h"] = h2h_cached()[1]
     d["live_air"] = _live_air_snapshot(bool(d.get("in_match")))
+    d["realtime"] = realtime().snapshot()
+    d["field_probe"] = realtime().probe_snapshot()
     d["sound_event"] = SOUND_EVENT
     d["sound_events"] = list(ANNOUNCER_EVENTS)
     d["end_callout"] = END_CALLOUT
@@ -2047,6 +2071,7 @@ def history_match(key):
         "in_match": False, "winner": winner, "clock": 0, "overtime": bool(tl.get("overtime")),
         "teams": tv, "players": players, "timeline": tl,
         "playlist_name": m.get("playlist"), "arena_name": m.get("arena"), "own_rank": m.get("own_rank"),
+        "realtime": realtime().get_history(guid) or {"mode": "empty", "label": "No real-time data for this match"},
     }
 
 class Handler(BaseHTTPRequestHandler):

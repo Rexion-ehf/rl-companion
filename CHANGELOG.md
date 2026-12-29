@@ -9,6 +9,16 @@ The project version lives in the [`VERSION`](VERSION) file. The deterministic pl
 analyzer keeps its own algorithm version (`rl_playstyle.VERSION`), which is independent
 of the project version.
 
+## [1.2.1] - 2026-12-29
+
+### Added
+- Live now panel on the Live tab: ball possession, boost management, air and ground touch counts, and actual car air time, supersonic time and average speed.
+- Persistent last-match real-time statistics and one FieldProbe log line per match describing available telemetry fields.
+- Real-time car air time in Air & Positioning when the game provides vehicle telemetry.
+
+### Fixed
+- Live Air & Positioning now updates its touch-based positioning and ball-speed values during a match.
+
 ## [1.2.0] - 2026-12-29
 
 ### Added

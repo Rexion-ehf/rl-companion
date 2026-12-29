@@ -717,6 +717,22 @@ button.oprow{appearance:none;border:0;font-family:inherit;color:inherit;text-ali
 #announcer-overlay span{display:block;max-width:94vw;padding:2vh 1vw;text-align:center;text-transform:uppercase;font-family:Impact,"Arial Black","Arial Narrow",sans-serif;font-size:clamp(2.5rem,10.5vw,9rem);font-weight:900;font-style:italic;line-height:1.05;letter-spacing:.025em;color:#f5b52e;background:linear-gradient(180deg,#fff4a3 0%,#ffd447 25%,#f28c0a 48%,#d71908 53%,#ff4615 75%,#9e0900 100%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 .5vh 0 #430000) drop-shadow(.4vw 0 0 #2b0000) drop-shadow(-.2vw 0 0 #2b0000) drop-shadow(0 0 2vh #ffb000);animation:announcer-hit 2s ease-out both;overflow-wrap:anywhere}
 @keyframes announcer-hit{0%{opacity:0;transform:scale(1.65) rotate(-4deg)}12%{opacity:1;transform:scale(.96) rotate(-3deg)}22%{transform:scale(1) rotate(-3deg)}82%{opacity:1;transform:scale(1) rotate(-3deg)}100%{opacity:0;transform:scale(1.04) rotate(-3deg)}}
 @media(prefers-reduced-motion:reduce){#announcer-overlay span{animation:none}}
+/* ---------- v1.2.1: real-time Live panel */
+#live-rt{flex:0 0 21vh;min-height:0;box-sizing:border-box;background:#0e1422;border:.15vh solid #475569;border-radius:1.4vh;padding:.7vh .8vw;display:flex;flex-direction:column;justify-content:space-between;gap:.2vh;overflow:hidden;color:#fff;font-size:.86rem;line-height:1.15}
+#live-rt.is-live{border-color:#4ade80}
+#live-rt,#live-rt *,#live-rt *::before,#live-rt *::after{font-weight:400!important}
+#live-rt .rt-head{display:flex;align-items:center;justify-content:space-between;gap:.5vw;min-width:0}
+#live-rt .rt-head h2{font-size:1.05rem;line-height:1.15;margin:0;color:#fff;text-transform:none;letter-spacing:0;white-space:nowrap}
+#live-rt .rt-src{font-size:.8rem;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#live-rt .rt-src.on{color:#4ade80}
+#live-rt .rt-row{display:flex;align-items:center;justify-content:space-between;gap:.6vw;min-width:0;white-space:nowrap;flex:1 1 0;min-height:0}
+#live-rt .rt-name{flex:0 0 6.8rem;color:#dbe4f0}
+#live-rt em{font-style:normal;color:#fff;font-variant-numeric:tabular-nums}
+#live-rt .rt-bar{flex:1;display:flex;height:1.3vh;background:#293449;border-radius:.5vh;overflow:hidden;min-width:0}
+#live-rt .rt-bar i{display:block;height:100%}
+#live-rt .rt-spark{flex:1;width:4rem;min-width:1.5rem;height:2.1vh}
+#live-rt .rt-dot{display:inline-block;width:.6rem;height:.6rem;border-radius:.2vh;margin-right:.2rem}
+#live-rt .rt-dim{color:#dbe4f0}
 </style></head>
 <body>
 <div id="app">
@@ -740,6 +756,7 @@ button.oprow{appearance:none;border:0;font-family:inherit;color:inherit;text-ali
           <div class="rp-phead"><h2>Timeline <small id="tl-sub" style="font-size:0.72rem;color:var(--dim);text-transform:none;letter-spacing:0;font-weight:600"></small></h2><div class="tl-legend" id="tl-legend"></div></div>
           <svg id="tl-svg"></svg>
         </div>
+        <div id="live-rt"></div>
       </div>
       <div class="lv-side">
         <div class="airpanel" id="live-air-panel">
@@ -1325,6 +1342,51 @@ function renderBoostStats(d, elId){
   }).join("");
   el.innerHTML = '<table class="bstable"><tr><th>Player</th><th>Avg</th><th>0 boost</th><th>Used</th><th>Coll.</th><th>Touch</th></tr>' + (rows || '<tr><td class="na" colspan="6">No boost data yet</td></tr>') + '</table>';
 }
+function renderRealtime(d){
+  var el = $("live-rt"); if (!el) return;
+  var rt = d && d.history ? (d.realtime || {mode:'empty',label:'No real-time data for this match'}) : ((state && state.realtime) || (d && d.realtime));
+  rt = rt || {mode:"empty", label:"No data yet"};
+  var live = rt.mode === "live";
+  el.classList.toggle("is-live", live);
+  var po = rt.possession || {}, bo = rt.boost || {}, to = rt.touches || {}, car = rt.car;
+  function has(v){ return v !== null && v !== undefined && isFinite(Number(v)); }
+  function p(v){ return has(v) ? Math.round(Number(v)) + "%" : "–"; }
+  function n(v){ return has(v) ? Math.round(Number(v)) : "–"; }
+  var team = rt.team === 1 ? 1 : 0;
+  var own = team === 1 ? "#ff9f43" : "#4fc3f7";
+  var opp = team === 1 ? "#4fc3f7" : "#ff9f43";
+  var spark = "";
+  var sm = bo.samples || [];
+  if (sm.length > 1) {
+    var pts = sm.map(function(v, i){
+      return (i * 100 / (sm.length - 1)).toFixed(1) + "," + (19 - Math.max(0, Math.min(100, Number(v))) * .18).toFixed(1);
+    }).join(" ");
+    spark = '<svg class="rt-spark" viewBox="0 0 100 20" preserveAspectRatio="none" aria-label="Boost over time"><polyline points="' + pts + '" fill="none" stroke="#ffd54f" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>';
+  }
+  var boostHas = has(bo.avg);
+  var html =
+    '<div class="rt-head"><h2>Live now </h2><span class="rt-src' + (live ? ' on' : '') + '">' + esc(rt.label || "") + '</span></div>' +
+    '<div class="rt-row"><span class="rt-name">Possession</span><span class="rt-own" style="color:' + own + '">Us ' + p(po.own_pct) + '</span>' +
+      '<span class="rt-bar">' + (has(po.own_pct) ? '<i style="width:' + Number(po.own_pct) + '%;background:' + own + '"></i><i style="width:' + Number(po.opp_pct) + '%;background:' + opp + '"></i>' : '') + '</span>' +
+      '<span class="rt-opp" style="color:' + opp + '">Opp ' + (has(po.own_pct) ? (100 - Math.round(Number(po.own_pct))) + '%' : '–') + '</span></div>' +
+    '<div class="rt-row"><span class="rt-name">My boost</span><span class="rt-boost">Avg <em>' + n(bo.avg) + '</em></span>' +
+      '<span>Starved 0: <em>' + (boostHas ? p(bo.zero_pct) : '–') + '</em></span>' +
+      '<span>Full &gt;80: <em>' + (boostHas ? p(bo.high_pct) : '–') + '</em></span>' + spark + '</div>' +
+    '<div class="rt-row"><span class="rt-name">Touches</span><span><i class="rt-dot" style="background:#c084fc"></i>Air <em>' + n(to.air) + '</em></span>' +
+      '<span><i class="rt-dot" style="background:#cbd5e1"></i>Ground <em>' + n(to.ground) + '</em></span>' +
+      '<span class="rt-dim">High air <em>' + n(to.high_air) + '</em></span></div>';
+  if (car || live) {
+    car = car || {};
+    html += '<div class="rt-row"><span class="rt-name">My car</span><span>Air <em>' + p(car.air_pct) + '</em></span>' +
+      '<span>Supersonic <em>' + p(car.supersonic_pct) + '</em></span>' +
+      '<span>Avg <em>' + n(car.avg_speed_kmh) + '</em> km/h</span></div>';
+  }
+  if (el._rtHtml !== html) {
+    el.innerHTML = html;
+    el._rtHtml = html;
+  }
+}
+
 function renderLiveAir(d){
   var el = $("live-air-bars"), srcEl = $("live-air-src"), trEl = $("live-air-trend"), panel = $("live-air-panel");
   if (!el) return;
@@ -1367,8 +1429,46 @@ function renderLiveAir(d){
       (opts.total ? '<span class="la-avg">avg ' + esc(opts.total) + '</span>' : '') + '</div></div>';
   }
 
+  var rt = state && state.realtime;
+  var useRT = !!(active && rt && rt.mode === "live" && !(d && d.history));
+  var realCar = useRT && rt.car ? rt.car : null;
+  var rtTouchMissing = false;
+  if (useRT) {
+    var touchesRT = rt.touches || {};
+    var nRT = num(touchesRT.total);
+    rtTouchMissing = nRT === 0;
+    if (realCar || nRT > 0) {
+      la = Object.assign({}, la, {
+        mode:"live_touches",
+        label: realCar ? "Real-time car · touches for position" : "Real-time touches",
+        air:{pct_ground:nRT ? 100*num(touchesRT.ground)/nRT : 0,
+             pct_low_air:nRT ? 100*num(touchesRT.low_air)/nRT : 0,
+             pct_high_air:nRT ? 100*num(touchesRT.high_air)/nRT : 0},
+        positioning:rt.positioning || {},
+        ball_speed:rt.ball_speed || {}
+      });
+      air=la.air; pos=la.positioning;
+      ha=num(air.pct_high_air); lowA=num(air.pct_low_air); gr=num(air.pct_ground);
+      empty=false; isLive=true; waiting=false;
+      if(panel){panel.classList.toggle("waiting",false);panel.classList.toggle("is-live",true);}
+      if(srcEl)srcEl.textContent=la.label;
+    } else {
+      la={trend:la.trend};
+      air={};pos={};ha=0;lowA=0;gr=0;
+      empty=true;isLive=false;waiting=true;
+      if(panel){panel.classList.toggle("waiting",true);panel.classList.toggle("is-live",false);}
+      if(srcEl)srcEl.textContent="Waiting for real-time data";
+    }
+  }
+
   var rows = [];
-  rows.push(row("Air", [
+  if (realCar) {
+    rows.push(row("Air", [
+      {lbl:"Ground", v:realCar.ground_pct, c:"#cbd5e1"},
+      {lbl:"Wall", v:realCar.wall_pct, c:"#38bdf8"},
+      {lbl:"Air", v:realCar.air_pct, c:"#e879f9", high:true}
+    ], {air:true}));
+  } else rows.push(row("Air", [
     {lbl:"Ground", v:gr, c:"#cbd5e1"},
     {lbl:"Low air", v:lowA, c:"#38bdf8"},
     {lbl:"High air", v:ha, c:"#e879f9", high:true}
@@ -1397,6 +1497,18 @@ function renderLiveAir(d){
       {lbl:"Super", v:sp.pct_supersonic, c:"#c58bff"}
     ], {total:empty ? "–" : num(sp.avg_kmh).toFixed(0) + " km/h"}));
   }
+  if (useRT && rtTouchMissing && !empty) {
+    // Touch-dependent rows have no current-match data yet.
+    rows = rows.slice(0, 1);
+    function missingRow(name, labels){
+      return '<div class="la-row"><div class="la-top"><span class="la-name">' + esc(name) +
+        '</span><div class="la-vals">' + labels.map(function(l){return '<span class="la-val">' + esc(l) + ' –</span>';}).join("") +
+        '</div></div><div class="la-track"></div></div>';
+    }
+    rows.push(missingRow("Thirds",["Def","Mid","Off"]));
+    rows.push(missingRow("Halves",["Own","Opponent"]));
+    rows.push(missingRow("Ball spd",["Slow","Fast","Hard"]));
+  }
   el.innerHTML = rows.join("");
   if (trEl) {
     var tr = la.trend;
@@ -1407,7 +1519,10 @@ function renderLiveAir(d){
       if (waiting) {
         trEl.innerHTML = '<span>Previous replay values · last ' + esc(tr.n) + ' high-air avg <b>' + Number(tr.avg_high_air).toFixed(1) + '%</b> · best <b>' + Number(tr.best_high_air).toFixed(1) + '%</b></span>';
       } else {
-      trEl.innerHTML = '<span>High air · last ' + esc(tr.n) + ': avg <b>' + Number(tr.avg_high_air).toFixed(1) + '%</b> · best <b>' + Number(tr.best_high_air).toFixed(1) + '%</b></span>' +
+      if (realCar) {
+        trEl.innerHTML = '<span>High-air touches <b>' + esc((rt.touches || {}).high_air || 0) + '</b> · last ' + esc(tr.n) +
+          ' high-air avg <b>' + Number(tr.avg_high_air).toFixed(1) + '%</b> · best <b>' + Number(tr.best_high_air).toFixed(1) + '%</b></span>';
+      } else trEl.innerHTML = '<span>High air · last ' + esc(tr.n) + ': avg <b>' + Number(tr.avg_high_air).toFixed(1) + '%</b> · best <b>' + Number(tr.best_high_air).toFixed(1) + '%</b></span>' +
         (empty ? '' : '<span class="' + cls + '">' + arrow + Math.abs(diff).toFixed(1) + '%</span>');
       }
     } else {
@@ -1417,6 +1532,7 @@ function renderLiveAir(d){
 }
 function renderLiveExtra(d){
   renderLiveAir(d);
+  renderRealtime(d);
 }
 
 
