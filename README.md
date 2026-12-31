@@ -2,9 +2,9 @@
 
 An all-in-one, local, Easy Anti-Cheat–safe Rocket League match logger, touch kiosk scoreboard, head-to-head tracker, and automatic `.replay` analyzer. Built Linux-first for Rocket League running under Steam Proton (AppId `252950`), with zero Python third-party dependencies.
 
-![RL Companion v1.2.1 — Live, 3D replay, announcer and all kiosk tabs (demo data)](docs/screenshots/kiosk-contact-sheet.png)
+![RL Companion v1.3.0 — Live, 3D replay, announcer and all kiosk tabs (demo data)](docs/screenshots/kiosk-contact-sheet.png)
 
-**Current version: v1.2.1** · [Changelog](CHANGELOG.md) · [Releases](https://github.com/Rexion-ehf/rl-companion/releases)
+**Current version: v1.3.0** · [Changelog](CHANGELOG.md) · [Releases](https://github.com/Rexion-ehf/rl-companion/releases)
 
 ## What it does
 
@@ -201,6 +201,43 @@ amixer -c vc4hdmi1 cset name='RL Kiosk Volume' 203,203
 ```
 
 This sets the output to approximately 30% (-10.4 dB). To restore full output volume later, change both the control and any kiosk startup command that sets it to 255,255.
+
+## Voice control (optional)
+
+Offline push-to-talk voice commands for the Raspberry Pi kiosk. Speech recognition runs on the Pi itself (Vosk small English model with a command grammar); answers are spoken with the existing piper `/tts` voice. No wake word is enabled, so game noise cannot trigger it.
+
+**Recommended hardware:** a USB speakerphone with both a microphone and a speaker, such as a Jabra Speak or Anker PowerConf. Plug it into the Pi. The service detects it automatically (checked every 3 seconds, no reboot) and uses it for both listening and spoken answers at normal volume. Without a speakerphone, answers play on the default HDMI output, which keeps the reduced volume from `~/.asoundrc`. Other USB audio outputs, such as a controller headset jack, are ignored.
+
+**Setup on the Pi** (as the kiosk user):
+
+```bash
+cd rl-companion/voice
+bash install-voice.sh http://<gaming-pc-ip>:8095
+```
+
+The script installs `alsa-utils` and `python3-venv` with apt if they are missing, creates `~/.local/share/rl-voice` with a Python venv (Vosk) and the model (about 40 MB download), and enables the `systemd --user` service `rl-voice`, which listens on `127.0.0.1:8097` only. The kiosk page shows a mic button in the top bar when the service is running; reload the kiosk (`pkill chromium`) after installing.
+
+**Use:** tap the mic button, then say a command within about 4 seconds (up to 6 seconds of speech). The screen shows "Listening…", then what was heard and the answer, and the answer is read aloud. If no microphone is connected, the button says "No microphone connected".
+
+Example commands:
+
+- "What's the score?", "How much time is left?"
+- "How am I doing?" (air time, average boost, possession, air and ground touches)
+- "How did the last match go?", "What is my session record?", "What is my rank?"
+- "Who is <name>?", "Have I played against <name>?"
+- "What are my weaknesses?"
+- "Show live", "Show overview", "Show session stats", "Show last match", "Show replay", "Show 3D replay", "Show opponents", "Show playstyle"
+- "Rotate on", "Rotate off"
+- "Mute sounds", "Sounds on", "Mute voice", "Voice on"
+- "Volume up", "Volume down" (speakerphone only)
+- "Mic test"
+
+Testing without a microphone (on the Pi):
+
+```bash
+curl -s -X POST "http://127.0.0.1:8097/voice/file?path=$PWD/sample.wav"   # 16 kHz mono WAV
+curl -s "http://127.0.0.1:8097/voice/status"
+```
 
 ## Configuration
 

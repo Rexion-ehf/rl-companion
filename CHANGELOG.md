@@ -9,6 +9,11 @@ The project version lives in the [`VERSION`](VERSION) file. The deterministic pl
 analyzer keeps its own algorithm version (`rl_playstyle.VERSION`), which is independent
 of the project version.
 
+## [1.3.0] - 2026-12-31
+
+### Added
+- Optional offline push-to-talk voice control for the Raspberry Pi kiosk (`voice/`): Pi-side service with Vosk speech recognition, USB microphone auto-detection, mic button and answer overlay on the kiosk, spoken answers through piper. See "Voice control (optional)" in the README.
+
 ## [1.2.1] - 2026-12-29
 
 ### Added

@@ -733,6 +733,28 @@ button.oprow{appearance:none;border:0;font-family:inherit;color:inherit;text-ali
 #live-rt .rt-spark{flex:1;width:4rem;min-width:1.5rem;height:2.1vh}
 #live-rt .rt-dot{display:inline-block;width:.6rem;height:.6rem;border-radius:.2vh;margin-right:.2rem}
 #live-rt .rt-dim{color:#dbe4f0}
+
+/* ---------- v1.3.0: voice control (Pi service on 127.0.0.1:8097) */
+#btn-mic{display:inline-flex;align-items:center;gap:.3vw;font-weight:400;background:#1d2a22;color:#b8f0cc;min-width:4.2rem;justify-content:center}
+#btn-mic .mic-ico{font-size:.9rem;line-height:1}
+#btn-mic.listening{background:#7f1d1d;color:#fff;animation:mic-pulse 1s ease-in-out infinite}
+#btn-mic.thinking{background:#3b3a1d;color:#fde68a}
+#btn-mic.nomic{background:#232838;color:#8b95a8}
+#btn-mic.offline{display:none}
+@keyframes mic-pulse{0%,100%{box-shadow:0 0 0 0 rgba(248,113,113,.6)}50%{box-shadow:0 0 0 .6vh rgba(248,113,113,0)}}
+#voice-overlay{position:fixed;left:50%;bottom:9vh;transform:translateX(-50%);z-index:1200;width:min(78vw,60rem);background:rgba(12,17,30,.96);border:1px solid #2c3a57;border-radius:1.6vh;padding:1.6vh 2vw;box-shadow:0 1vh 4vh rgba(0,0,0,.55);display:none;font-weight:400;color:var(--txt)}
+#voice-overlay.on{display:block}
+#voice-overlay .vo-head{display:flex;align-items:center;gap:.6vw;font-size:1.05rem;color:#9cc6ff;font-weight:400;margin-bottom:.6vh}
+#voice-overlay.listening .vo-head{color:#fca5a5}
+#voice-overlay.thinking .vo-head{color:#fde68a}
+#voice-overlay.nomic .vo-head{color:#cbd5e1}
+#voice-overlay .vo-dot{width:1.3vh;height:1.3vh;border-radius:50%;background:currentColor;display:inline-block}
+#voice-overlay.listening .vo-dot{animation:mic-pulse 1s ease-in-out infinite}
+#voice-overlay .vo-said{font-size:1.15rem;color:#cbd5e1;font-weight:400;margin-bottom:.5vh;min-height:1.2em}
+#voice-overlay .vo-said:empty{display:none}
+#voice-overlay .vo-answer{font-size:1.75rem;line-height:1.25;font-weight:400;color:#fff}
+#voice-overlay .vo-level{flex:1;height:.8vh;background:#293449;border-radius:.4vh;overflow:hidden;margin-left:.6vw}
+#voice-overlay .vo-level i{display:block;height:100%;width:0;background:#f87171;transition:width .1s linear}
 </style></head>
 <body>
 <div id="app">
@@ -3312,5 +3334,137 @@ if($("btn-voice-test")){
 }
 
 rotRestart();
+
+/* ---------------- v1.3.0: voice control (push-to-talk via the Pi voice service) */
+(function(){
+  var VOICE_BASE = params.get("voice_port") ? ("http://127.0.0.1:" + params.get("voice_port")) : "http://127.0.0.1:8097";
+  var demo = params.get("voice_demo");
+  var btn = document.createElement("button");
+  btn.type = "button"; btn.id = "btn-mic"; btn.className = "aud-btn offline";
+  btn.innerHTML = '<span class="mic-ico">&#127908;</span><span class="mic-lbl">Mic</span>';
+  btn.title = "Tap and speak a command";
+  var conn = document.querySelector(".conn");
+  if (conn) conn.insertBefore(btn, conn.firstChild);
+  var ov = document.createElement("div");
+  ov.id = "voice-overlay"; ov.setAttribute("role", "status"); ov.setAttribute("aria-live", "polite");
+  ov.innerHTML = '<div class="vo-head"><span class="vo-dot"></span><span class="vo-state"></span><span class="vo-level"><i></i></span></div><div class="vo-said"></div><div class="vo-answer"></div>';
+  document.body.appendChild(ov);
+  var hideTimer = null, lastSeq = null, lastActionSeq = null, online = false, failures = 0, lastState = "";
+
+  function setBtn(cls, label){
+    btn.className = "aud-btn " + cls;
+    btn.querySelector(".mic-lbl").textContent = label;
+  }
+  function showOverlay(kind, head, said, answer, level){
+    ov.className = "on " + kind;
+    ov.querySelector(".vo-state").textContent = head;
+    ov.querySelector(".vo-said").textContent = said || "";
+    ov.querySelector(".vo-answer").textContent = answer || "";
+    var lv = ov.querySelector(".vo-level");
+    lv.style.display = kind === "listening" ? "block" : "none";
+    lv.firstChild.style.width = Math.max(0, Math.min(100, (level || 0))) + "%";
+  }
+  function hideOverlay(){ ov.className = ""; }
+  function scheduleHide(ms){ if (hideTimer) clearTimeout(hideTimer); hideTimer = setTimeout(hideOverlay, ms); }
+
+  function applyAction(a){
+    if (!a) return;
+    try {
+      if (a.type === "view") {
+        if (a.view === "replay3d") { if (window._openReplay3D) window._openReplay3D(); }
+        else { if (a.view === "replay" && typeof setReplayMode === "function") setReplayMode("2d"); setView(a.view); }
+        if (typeof rotTouch === "function") rotTouch();
+      } else if (a.type === "rotate") {
+        rotOn = !!a.on; lsSet(LS_ON, rotOn ? "1" : "0"); rotPauseUntil = 0; rotRestart();
+      } else if (a.type === "audio") {
+        if (a.target === "sfx" || a.target === "both") sfxOn = !!a.on;
+        if (a.target === "voice" || a.target === "both") voiceOn = !!a.on;
+        syncAudioBtns();
+      }
+    } catch (e) { console.warn("voice action failed", e); }
+  }
+
+  function renderStatus(s){
+    if (!s || !s.ok) return;
+    if (!s.mic_connected) setBtn("nomic", "No microphone connected");
+    else if (s.state === "listening") setBtn("listening", "Listening…");
+    else if (s.state === "thinking") setBtn("thinking", "Thinking…");
+    else setBtn("idle", "Mic");
+    if (lastSeq === null) { lastSeq = s.seq; lastActionSeq = s.action_seq; }
+    if (s.state === "listening") {
+      if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+      showOverlay("listening", "Listening… speak now", "", "", Math.min(100, (s.level || 0) / 30));
+    } else if (s.state === "thinking") {
+      showOverlay("thinking", "Thinking…", "", "", 0);
+    } else if (s.state === "answer" && s.seq !== lastSeq) {
+      lastSeq = s.seq;
+      if (s.action_seq !== lastActionSeq) { lastActionSeq = s.action_seq; applyAction(s.action); }
+      var said = s.transcript ? ("You said: “" + s.transcript + "”") : "";
+      showOverlay(s.intent === "unknown" ? "unknown" : "answer", s.intent === "nomic" ? "No microphone connected" : "Answer", said, s.answer, 0);
+      scheduleHide(s.intent === "unknown" ? 12000 : 9000);
+    } else if (s.state !== "answer" && lastState !== s.state && (lastState === "listening" || lastState === "thinking")) {
+      hideOverlay();
+    }
+    if (s.state === "answer") lastSeq = s.seq;
+    lastState = s.state;
+  }
+
+  function reportClient(){
+    var busy = false;
+    try { busy = !!annBusy || (annQueue && annQueue.length > 0); } catch (e) {}
+    var q = "rotate_on=" + (rotOn ? 1 : 0) + "&audio_busy=" + (busy ? 1 : 0);
+    fetch(VOICE_BASE + "/voice/client?" + q, {method: "POST", cache: "no-store"}).catch(function(){});
+  }
+
+  function poll(){
+    if (demo) return;
+    fetch(VOICE_BASE + "/voice/status", {cache: "no-store"}).then(function(r){ return r.json(); }).then(function(s){
+      failures = 0;
+      if (!online) { online = true; }
+      renderStatus(s);
+      reportClient();
+    }).catch(function(){
+      failures++;
+      if (failures >= 2 && online) { online = false; }
+      if (failures >= 2) { setBtn("offline", "Mic"); hideOverlay(); }
+    }).then(function(){
+      var fast = lastState === "listening" || lastState === "thinking";
+      setTimeout(poll, fast ? 200 : (online ? 500 : 3000));
+    });
+  }
+
+  btn.addEventListener("click", function(e){
+    e.stopPropagation();
+    if (demo) return;
+    if (btn.classList.contains("nomic")) {
+      showOverlay("nomic", "No microphone connected", "", "Plug in the USB speakerphone. It is detected automatically.", 0);
+      scheduleHide(5000);
+      return;
+    }
+    if (lastState === "listening") {
+      fetch(VOICE_BASE + "/voice/cancel", {method: "POST"}).catch(function(){});
+      return;
+    }
+    fetch(VOICE_BASE + "/voice/listen", {method: "POST"}).then(function(r){ return r.json(); }).then(function(){
+      lastState = "listening";
+      setBtn("listening", "Listening…");
+      showOverlay("listening", "Listening… speak now", "", "", 0);
+    }).catch(function(){});
+  });
+  ov.addEventListener("click", hideOverlay);
+
+  if (demo) {
+    // Screenshot/demo states: ?voice_demo=idle|nomic|listening|thinking|answer|unknown
+    if (demo === "nomic") { setBtn("nomic", "No microphone connected"); }
+    else if (demo === "listening") { setBtn("listening", "Listening…"); showOverlay("listening", "Listening… speak now", "", "", 45); }
+    else if (demo === "thinking") { setBtn("thinking", "Thinking…"); showOverlay("thinking", "Thinking…", "", "", 0); }
+    else if (demo === "answer") { setBtn("idle", "Mic"); showOverlay("answer", "Answer", "You said: “how am I doing”", "Last match: air time 17 percent, average boost 50, possession 51 percent, 10 air touches and 43 on the ground.", 0); }
+    else if (demo === "unknown") { setBtn("idle", "Mic"); showOverlay("unknown", "Answer", "You said: “banana helicopter”", "Sorry, I heard “banana helicopter”. Sorry, try: what's the score, how am I doing, last match, session record, my rank, who is <name>, my weaknesses, show live, rotate on, mute sounds, volume up, or test.", 0); }
+    else { setBtn("idle", "Mic"); }
+  } else {
+    poll();
+  }
+})();
+
 })();
 </script></body></html>

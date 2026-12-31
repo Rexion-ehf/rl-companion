@@ -1,0 +1,16 @@
+[Unit]
+Description=RL Companion offline voice control (push-to-talk, Vosk)
+After=network.target
+
+[Service]
+Type=simple
+Environment=RL_VOICE_PORT=8097
+Environment=RL_VOICE_SERVER=http://<gaming-pc-ip>:8095
+Environment=RL_VOICE_MODEL=%h/.local/share/rl-voice/vosk-model-small-en-us-0.15
+ExecStart=%h/.local/share/rl-voice/venv/bin/python %h/.local/share/rl-voice/rl_voice.py
+Restart=on-failure
+RestartSec=5
+Nice=5
+
+[Install]
+WantedBy=default.target
