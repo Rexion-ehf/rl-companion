@@ -9,6 +9,13 @@ The project version lives in the [`VERSION`](VERSION) file. The deterministic pl
 analyzer keeps its own algorithm version (`rl_playstyle.VERSION`), which is independent
 of the project version.
 
+## [1.3.1] - 2026-12-31
+
+### Fixed
+- Voice commands for the score and remaining time now read the last saved match when no match is active, including after a logger restart.
+- Other voice answers fall back to saved matches when live data is missing.
+- Replaced the microphone button's emoji with an inline SVG icon so it renders on the Raspberry Pi without an emoji font.
+
 ## [1.3.0] - 2026-12-31
 
 ### Added

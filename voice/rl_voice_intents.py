@@ -225,15 +225,104 @@ def parse_intent(text, free_text=None):
 
 
 # ---------------------------------------------------------------- answers
+def _recent(d):
+    s = d.get("state") or {}
+    tl = d.get("timeline") or {}
+    return s.get("recent") or tl.get("recent") or {}
+
+
+def _saved_match(d):
+    """Latest saved match with a result, from the local player's point of view."""
+    s = d.get("state") or {}
+    ms = [m for m in _recent(d).get("matches") or [] if m.get("result") in ("W", "L", "D")]
+    if ms:
+        return ms[-1]
+    sess = s.get("session") or {}
+    candidates = list(sess.get("matches") or [])
+    if sess.get("last"):
+        candidates.append(sess["last"])
+    for m in reversed(candidates):
+        if m.get("result") not in ("W", "L", "D"):
+            continue
+        teams, score = m.get("teams") or [], m.get("score") or []
+        my = m.get("my_team")
+        if my in teams and len(teams) == 2 and len(score) == 2:
+            i = teams.index(my)
+            return dict(m, gf=score[i], ga=score[1 - i])
+    return None
+
+
+def _history_details(d, source):
+    m = _saved_match(d)
+    if not m or not source:
+        return {}
+    key = m.get("key") or m.get("guid")
+    if not key:
+        key = "start:" + m["start"] if m.get("start") else None
+    if not key:
+        return {}
+    try:
+        h = source.get("/timeline?key=" + urllib.parse.quote(str(key), safe=""))
+    except Exception:
+        return {}
+    return h if isinstance(h, dict) and h.get("found", True) else {}
+
+
+def _saved_score(m):
+    gf, ga = m.get("gf"), m.get("ga")
+    if gf is not None and ga is not None:
+        return f"{gf} to {ga}"
+    return str(m.get("score", "")).replace("\u2013", " to ").replace("–", " to ")
+
+
+def _result_word(result):
+    return {"W": "won", "L": "lost", "D": "drew"}.get(result, "drew")
+
+
+def _live_result_available(d):
+    """A finished match can still be in live state without being in saved history."""
+    s = d.get("state") or {}
+    if not s.get("players"):
+        return False
+    tl = s.get("timeline") or d.get("timeline") or {}
+    ended = bool(s.get("winner")) or bool(tl.get("ended") and (not s.get("guid") or tl.get("guid") == s.get("guid")))
+    if not ended:
+        return False
+    _, a, b = _team_scores(s)
+    return bool(a or b or s.get("winner"))
+
+
 def _answer_score(d):
     s = d.get("state") or {}
     if not s:
         return "I can't reach the stats server right now."
     my, ms, os_ = _team_scores(s)
     if not s.get("in_match"):
+        saved = _saved_match(d)
+        live = _live_result_available(d)
+        # Keep a just-finished match that is not (yet) in history, such as an
+        # offline match, only when its timeline shows it started later.
+        if saved and live and s.get("guid") and s.get("guid") != saved.get("guid"):
+            tl = s.get("timeline") or d.get("timeline") or {}
+            started = str(tl.get("started") or "")[:19].replace("T", " ")
+            if tl.get("guid") == s.get("guid") and started and saved.get("start") and started > saved["start"]:
+                saved = None
+        if saved:
+            extra = "" if saved.get("completed", True) is not False else " The match was not completed."
+            return f"No match is running. You {_result_word(saved['result'])} the last match {_saved_score(saved)}.{extra}"
+        if not live:
+            return "No match is running. I don't have a finished match yet."
         if my is None:
             return f"No match is running. The last match ended {ms} to {os_}."
-        res = "won" if ms > os_ else "lost" if ms < os_ else "drew"
+        if ms == os_ and s.get("winner"):
+            teams = s.get("teams") or {}
+            name = (teams.get(str(my)) or teams.get(my) or {}).get("name")
+            if name:
+                res = "won" if s["winner"] == name else "lost"
+            else:
+                res = "drew"
+        else:
+            res = "won" if ms > os_ else "lost" if ms < os_ else "drew"
         return f"No match is running. You {res} the last match {ms} to {os_}."
     if ms == os_:
         lead = f"It's tied {ms} to {os_}"
@@ -246,11 +335,9 @@ def _answer_score(d):
     return f"{lead}, with {_clock_words(s.get('clock'))} left."
 
 
-def _answer_how(d):
+def _answer_how(d, source=None):
     s = d.get("state") or {}
     rt = s.get("realtime") or {}
-    if not rt or rt.get("mode") == "empty":
-        return "I don't have real-time data yet."
     parts = []
     car = rt.get("car") or {}
     if car.get("air_pct") is not None:
@@ -266,30 +353,46 @@ def _answer_how(d):
         parts.append(f"{_plural(int(t.get('air') or 0), 'air touch')} and {int(t.get('ground') or 0)} on the ground")
     live = rt.get("mode") == "live" or s.get("in_match")
     head = "Right now" if live else "Last match"
+    if not parts and not live:
+        if s:
+            saved = _saved_match(d)
+            if saved:
+                h = _history_details(d, source)
+                hrt = h.get("realtime") or {}
+                if hrt:
+                    alt = _answer_how({"state": {"in_match": False, "realtime": dict(hrt, mode="history")}})
+                    if alt != "Last match: no stats yet." and alt != "I don't have real-time data yet.":
+                        return alt
+                air = s.get("live_air") or {}
+                if air.get("mode") == "latest_replay":
+                    meta = s.get("replays_meta") or {}
+                    if saved.get("guid") and meta.get("latest_guid") == saved.get("guid"):
+                        a = air.get("air") or {}
+                        low, high = a.get("pct_low_air"), a.get("pct_high_air")
+                        if low is not None and high is not None:
+                            return (f"You {_result_word(saved['result'])} the last match {_saved_score(saved)}. "
+                                    f"In its replay, {_fmt_num(float(low) + float(high))} percent of your touches were in the air.")
+                return f"You {_result_word(saved['result'])} the last match {_saved_score(saved)}. I don't have detailed stats for it."
+        if not rt or rt.get("mode") == "empty":
+            return "I don't have real-time data yet."
     if not parts:
         return head + ": no stats yet."
     return head + ": " + ", ".join(parts) + "."
 
 
-def _recent(d):
-    s = d.get("state") or {}
-    tl = d.get("timeline") or {}
-    return s.get("recent") or tl.get("recent") or {}
-
-
 def _answer_last(d):
-    rec = _recent(d)
-    ms = [m for m in rec.get("matches") or [] if m.get("result") in ("W", "L")]
-    if not ms:
+    m = _saved_match(d)
+    if not m:
+        s = d.get("state") or {}
+        if s.get("in_match"):
+            return "I don't have a finished match yet. " + _answer_score(d)
+        if _live_result_available(d):
+            return _answer_score(d).replace("No match is running. ", "", 1)
         return "I don't have a finished match yet."
-    m = ms[-1]
-    res = "won" if m["result"] == "W" else "lost"
-    if m.get("gf") is not None:
-        score = f"{m.get('gf')} to {m.get('ga')}"
-    else:
-        score = str(m.get("score", "")).replace("\u2013", " to ")
+    res = _result_word(m["result"])
+    score = _saved_score(m)
     pl = m.get("playlist") or ""
-    extra = "" if m.get("completed", True) else " The match was not completed."
+    extra = "" if m.get("completed", True) is not False else " The match was not completed."
     return f"You {res} the last match {score}{' in ' + pl if pl else ''}.{extra}"
 
 
@@ -324,6 +427,9 @@ def _answer_session(d):
     rec = _recent(d)
     ms = rec.get("matches") or []
     if not ms:
+        saved = _saved_match(d)
+        if saved:
+            return "No matches yet today. You " + f"{_result_word(saved['result'])} the last match {_saved_score(saved)}."
         return "No matches recorded yet."
     w, l = int(rec.get("wins") or 0), int(rec.get("losses") or 0)
     st = rec.get("streak") or {}
@@ -333,12 +439,21 @@ def _answer_session(d):
     return txt
 
 
-def _answer_rank(d):
+def _answer_rank(d, source=None):
     s = d.get("state") or {}
     r = s.get("own_rank") or {}
+    saved_rank = False
+    if not r or not r.get("tier_name"):
+        saved = _saved_match(d)
+        r = (saved or {}).get("own_rank") or _history_details(d, source).get("own_rank") or {}
+        if not r:
+            ranks = (s.get("session") or {}).get("ranks") or {}
+            if ranks:
+                r = max(ranks.values(), key=lambda x: str(x.get("time") or ""))
+        saved_rank = True
     if not r or not r.get("tier_name"):
         return "I don't know your rank yet."
-    txt = f"You are {r['tier_name']}"
+    txt = f"Your last recorded rank is {r['tier_name']}" if saved_rank else f"You are {r['tier_name']}"
     if r.get("playlist"):
         txt += f" in {r['playlist']}"
     txt += "."
@@ -379,6 +494,17 @@ def _answer_who(d, slots, source):
         others = list(opps.keys())
         if others:
             return "The opponents are " + ", ".join(others) + ". Say: who is, and a name."
+        if not s.get("in_match"):
+            h = _history_details(d, source)
+            my = h.get("my_team")
+            for k, t in (h.get("teams") or {}).items():
+                if t.get("name") == my:
+                    my = k
+                    break
+            others = [p["name"] for p in h.get("players") or []
+                      if p.get("name") and my in (0, 1, "0", "1") and str(p.get("team")) != str(my)]
+            if others:
+                return "Your opponents in the last match were " + ", ".join(others) + ". Say: who is, and a name."
         return "Which player? Say: who is, and the name."
     h2h = None
     try:
@@ -493,13 +619,13 @@ def answer(intent, slots, data, source=None, transcript="", context=None):
     if intent == "score":
         a = _answer_score(data)
     elif intent == "how_doing":
-        a = _answer_how(data)
+        a = _answer_how(data, source)
     elif intent == "last_match":
         a = _answer_last(data)
     elif intent == "session":
         a = _answer_session(data)
     elif intent == "rank":
-        a = _answer_rank(data)
+        a = _answer_rank(data, source)
     elif intent == "who_is":
         a = _answer_who(data, slots, source)
     elif intent == "weaknesses":

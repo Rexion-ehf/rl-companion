@@ -736,7 +736,8 @@ button.oprow{appearance:none;border:0;font-family:inherit;color:inherit;text-ali
 
 /* ---------- v1.3.0: voice control (Pi service on 127.0.0.1:8097) */
 #btn-mic{display:inline-flex;align-items:center;gap:.3vw;font-weight:400;background:#1d2a22;color:#b8f0cc;min-width:4.2rem;justify-content:center}
-#btn-mic .mic-ico{font-size:.9rem;line-height:1}
+#btn-mic .mic-ico{display:inline-flex;align-items:center;justify-content:center;font-size:.9rem;line-height:1;flex:none}
+#btn-mic .mic-ico svg{display:block;width:1.15em;height:1.15em}
 #btn-mic.listening{background:#7f1d1d;color:#fff;animation:mic-pulse 1s ease-in-out infinite}
 #btn-mic.thinking{background:#3b3a1d;color:#fde68a}
 #btn-mic.nomic{background:#232838;color:#8b95a8}
@@ -3341,7 +3342,7 @@ rotRestart();
   var demo = params.get("voice_demo");
   var btn = document.createElement("button");
   btn.type = "button"; btn.id = "btn-mic"; btn.className = "aud-btn offline";
-  btn.innerHTML = '<span class="mic-ico">&#127908;</span><span class="mic-lbl">Mic</span>';
+  btn.innerHTML = '<span class="mic-ico" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 10v2a7 7 0 0 0 14 0v-2"></path><path d="M12 19v3M8 22h8"></path></svg></span><span class="mic-lbl">Mic</span>';
   btn.title = "Tap and speak a command";
   var conn = document.querySelector(".conn");
   if (conn) conn.insertBefore(btn, conn.firstChild);

@@ -4,7 +4,7 @@ An all-in-one, local, Easy Anti-Cheat–safe Rocket League match logger, touch k
 
 ![RL Companion v1.3.0 — Live, 3D replay, announcer and all kiosk tabs (demo data)](docs/screenshots/kiosk-contact-sheet.png)
 
-**Current version: v1.3.0** · [Changelog](CHANGELOG.md) · [Releases](https://github.com/Rexion-ehf/rl-companion/releases)
+**Current version: v1.3.1** · [Changelog](CHANGELOG.md) · [Releases](https://github.com/Rexion-ehf/rl-companion/releases)
 
 ## What it does
 
