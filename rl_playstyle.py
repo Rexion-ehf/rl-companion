@@ -682,6 +682,7 @@ def analyze_playstyle(data_dir, player_names=None, player_ids=None, player_displ
             "max_deficit_score": tl["max_deficit_score"],
             "me": _extract_player_metrics(me_p),
             "opps": [_extract_player_metrics(o) for o in opps],
+            "rotation": d.get("rotation") if isinstance(d.get("rotation"), dict) else None,
         }
         replay_rows.append(row)
 
@@ -1044,8 +1045,31 @@ def analyze_playstyle(data_dir, player_names=None, player_ids=None, player_displ
                 "evidence": f"{bw_me}% wasted vs {bw_op}% opp ({n_boost} replays with boost)",
             })
 
-    # 11. Deep positioning (weakness)
+    # 11. Deep positioning (weakness) - rotation-aware (v1.4.0):
+    # in team modes, defensive-third time spent as last man while a teammate is forward, or while
+    # the ball is in our defensive third, is good rotation and is excluded. Only the remaining
+    # ("unjustified") defensive-third time counts. 1v1 replays keep the original metric.
+    rot_rows = [r for r in replay_rows if (r.get("rotation") or {}).get("applicable")]
+    team_rows = [r for r in replay_rows if r.get("mode") != "1v1"]
+    rotation_adjusted = bool(team_rows) and len(rot_rows) >= max(1, int(0.5 * len(team_rows)))
+    unjust_share = None
+    if rotation_adjusted:
+        num = den = 0.0
+        for r in team_rows:
+            rot = r.get("rotation") or {}
+            d3 = float((r.get("me") or {}).get("def_third") or 0.0)
+            if rot.get("applicable"):
+                just = float(rot.get("pct_justified_of_def_third") or 0.0) / 100.0
+                num += d3 * (1.0 - just)
+            else:
+                num += d3
+            den += 1.0
+        unjust_share = r1(num / den) if den else None
     def_me, def_op = me.get("def_third"), opp.get("def_third")
+    if rotation_adjusted and unjust_share is not None and def_me is not None:
+        # scale: judge deep positioning on the unjustified part only
+        if unjust_share < THRESHOLDS["deep_pos_def_third_min_pct"] * 0.5:
+            def_me = min(def_me, unjust_share)
     mid_me, mid_op = me.get("mid_third"), opp.get("mid_third")
     if None not in (def_me, def_op, mid_me, mid_op):
         def_delta = r1(def_me - def_op)

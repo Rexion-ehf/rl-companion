@@ -9,6 +9,16 @@ The project version lives in the [`VERSION`](VERSION) file. The deterministic pl
 analyzer keeps its own algorithm version (`rl_playstyle.VERSION`), which is independent
 of the project version.
 
+## [1.4.0] - 2027-01-01
+
+### Changed
+- Replay review is now rotation-aware in 2v2 and 3v3. Per-frame car positions of the whole team decide who is first man and who is last man. Time spent in the defensive third as last man while a teammate is forward, or while the ball is in the defensive third, counts as good rotation or defending and is no longer reported as "too much time in defensive third". Low offensive presence is only flagged when the player was not holding the last-man role.
+- Team-mode reviews flag real rotation errors instead: the whole team caught up-field with nobody back, double commits, cutting into a teammate's play, chasing the ball while a teammate is already on it, and staying back while a teammate is already back.
+- 1v1 replays keep the previous individual rules.
+- The Playstyle "sits too deep" rule ignores justified last-man defensive time in team modes.
+- The Replay tab shows the replay review (weaknesses, positive, rotation summary).
+- Replay analysis only happens for `.replay` files in the Demos folder, i.e. replays saved in the game. With the in-game auto-save option off, that means only replays you save yourself.
+
 ## [1.3.1] - 2026-12-31
 
 ### Fixed

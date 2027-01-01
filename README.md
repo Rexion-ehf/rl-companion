@@ -4,7 +4,7 @@ An all-in-one, local, Easy Anti-Cheat–safe Rocket League match logger, touch k
 
 ![RL Companion v1.3.0 — Live, 3D replay, announcer and all kiosk tabs (demo data)](docs/screenshots/kiosk-contact-sheet.png)
 
-**Current version: v1.3.1** · [Changelog](CHANGELOG.md) · [Releases](https://github.com/Rexion-ehf/rl-companion/releases)
+**Current version: v1.4.0** · [Changelog](CHANGELOG.md) · [Releases](https://github.com/Rexion-ehf/rl-companion/releases)
 
 ## What it does
 
@@ -15,7 +15,7 @@ An all-in-one, local, Easy Anti-Cheat–safe Rocket League match logger, touch k
 - **Real-time Air & Positioning:** While you are playing, the Stats API provides `bOnGround`, `bOnWall`, `bSupersonic` and `Speed` for your own car. Air & Positioning uses these fields to show actual time on the ground, on walls and in the air during the match, alongside thirds, halves and ball speed from your touches. If vehicle telemetry is unavailable, it falls back to touch-based values.
 - **Live now:** Shows ball possession (based on the last team to touch), your boost management (average, time at 0 and above 80), counts of air and ground touches, and your car's air time, supersonic time and average speed. Between matches it shows the last match, clearly labelled.
 - **Head-to-head history:** Tracks your record (`W–L`, goals, meeting count) against every opponent and with every teammate across all logged matches and saved replays, surfacing live chips during matches and on the **Opponents** tab.
-- **Automatic `.replay` analysis:** Watches the game's `Demos` folder for newly saved `.replay` files, parses them locally with [rrrocket](https://github.com/nickbabcock/rrrocket) (`--network-parse`), links each replay to its logged match by `MatchGUID`, and computes positioning (thirds, halves, behind-ball %), speed & supersonic %, air time, boost stats & pad pickups, touches, demos, goal timeline with last-touch / own-goal detection, and 24×32 player & ball field heatmaps.
+- **Automatic `.replay` analysis:** Watches the game's `Demos` folder for newly saved `.replay` files, parses them locally with [rrrocket](https://github.com/nickbabcock/rrrocket) (`--network-parse`), links each replay to its logged match by `MatchGUID`, and computes positioning (thirds, halves, behind-ball %), speed & supersonic %, air time, boost stats & pad pickups, touches, demos, goal timeline with last-touch / own-goal detection, 24×32 player & ball field heatmaps, and a team-rotation review (first man / last man, last-man cover, double commits, nobody back, cutting rotation) used for the replay review.
 - **3D replay viewer:** Switches the **Replay** tab between 2D analysis and a wireframe 3D arena with playback controls, heatmaps and movement trails. Open it directly with `/kiosk?view=replay3d`.
 - **Deterministic playstyle:** The **Playstyle** tab lists strengths, weaknesses, key stats versus opponents and training drills, and updates automatically after matches and replays.
 - **End-of-match coaching & announcer sounds:** A deterministic post-match overlay shows one or two weaknesses and one positive, read aloud with [Piper](https://github.com/rhasspy/piper) TTS. Original generated announcer clips include demolition sounds and Mortal Kombat-style call-outs such as **Flawless Victory** and **Fatality**. See [Audio & Custom Demo Sounds](#audio--custom-demo-sounds).

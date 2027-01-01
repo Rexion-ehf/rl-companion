@@ -533,6 +533,11 @@ button.oprow{appearance:none;border:0;font-family:inherit;color:inherit;text-ali
 .rp-gteam{width:.45vw;align-self:stretch;border-radius:1vh;flex:none}
 .rp-gteam.b{background:var(--blue)} .rp-gteam.o{background:var(--orange)}
 .rp-cmp td{padding:.32vh .4vw}
+.rp-review{margin-top:.5vh;font-size:0.72rem;line-height:1.25;overflow:hidden}
+.rp-review .rv-h{font-size:0.62rem;color:var(--dim);text-transform:uppercase;letter-spacing:.05em;margin-top:.3vh}
+.rp-review .rv-w{color:#ff8a80}
+.rp-review .rv-p{color:#69f0ae}
+.rp-review .rv-r{color:var(--dim);font-size:0.66rem}
 /* ---------- playstyle v2 */
 .ps-hdr .ps-kpis{display:flex;gap:.4vw;flex:none}
 .ps-hdr .ps-kpis .k{background:var(--panel2);border-radius:.8vh;padding:.2vh .6vw;text-align:center;min-width:5vw}
@@ -872,6 +877,7 @@ button.oprow{appearance:none;border:0;font-family:inherit;color:inherit;text-ali
         <div class="panel" style="flex:1;min-height:0;overflow:hidden">
           <div class="rp-phead"><h2>Boost &amp; Matchup</h2><span id="rp-vs-lbl" style="font-size:0.75rem;color:var(--dim)"></span></div>
           <div id="rp-cmp-wrap"></div>
+          <div id="rp-review" class="rp-review"></div>
         </div>
       </div>
     </div>
@@ -2163,6 +2169,7 @@ function renderReplay(d){
   if (!d) {
     $("rp-title").innerHTML = '<span class="rp-meta">No analyzed replays yet. Save a replay in Rocket League to analyze it automatically.</span>';
     $("rp-goals").innerHTML = ""; $("rp-bars").innerHTML = ""; $("rp-cmp-wrap").innerHTML = "";
+    if ($("rp-review")) $("rp-review").innerHTML = "";
     return;
   }
   var sc = d.score || [0, 0];
@@ -2244,6 +2251,24 @@ function renderReplay(d){
     ];
     $("rp-cmp-wrap").innerHTML = '<table class="rp-cmp"><tr><th>Metric</th><th style="color:var(--me)">' + esc(me.name) + '</th><th>' + esc(oppLbl) + '</th></tr>' +
       rows.map(function(r){ return '<tr><td>' + esc(r[0]) + '</td><td class="me">' + esc(r[1]) + '</td><td class="opp">' + esc(r[2]) + '</td></tr>'; }).join("") + '</table>';
+  }
+  var rvEl = $("rp-review");
+  if (rvEl) {
+    var rv = d.review, rot = d.rotation;
+    if (rv && (rv.weaknesses || rv.positives)) {
+      var h = '<div class="rv-h">Replay review' + (rv.rotation_applied ? " · team rotation" : "") + '</div>';
+      var wk = rv.weaknesses || [];
+      h += wk.length ? wk.slice(0, 3).map(function(w){ return '<div class="rv-w">• ' + esc(w) + '</div>'; }).join("") : '<div class="rv-p">• No major weakness flagged</div>';
+      h += (rv.positives || []).slice(0, 1).map(function(p){ return '<div class="rv-p">+ ' + esc(p) + '</div>'; }).join("");
+      if (rot && rot.applicable) {
+        h += '<div class="rv-r">Last man ' + Math.round(rot.pct_last_man || 0) + '% · first man ' + Math.round(rot.pct_first_man || 0) +
+          '% · no one back ' + Number(rot.pct_no_one_back || 0).toFixed(1) + '% · double commits ' + Number(rot.pct_double_commit || 0).toFixed(1) +
+          '% · cuts ' + (rot.cut_rotation || 0) + '</div>';
+      }
+      rvEl.innerHTML = h;
+    } else {
+      rvEl.innerHTML = "";
+    }
   }
   setTimeout(function(){ drawHeatmap(d); }, 20);
 }

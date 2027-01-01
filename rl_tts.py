@@ -67,6 +67,13 @@ def build_end_callout(replay=None, live_state=None, air_avg_10=None):
 
     if replay and isinstance(replay, dict):
         source = "replay"
+        review = None
+        if replay.get("rotation") is not None:
+            try:
+                import rl_replay_analyzer
+                review = rl_replay_analyzer.build_replay_review(replay, air_avg_10)
+            except Exception:
+                review = None
         score = replay.get("score") or [0, 0]
         result = replay.get("result")
         me = next((p for p in (replay.get("players") or []) if p.get("is_me")), None)
@@ -114,6 +121,10 @@ def build_end_callout(replay=None, live_state=None, air_avg_10=None):
                 positives.append(f"Great forward pressure ({off3:.0f}% attacking third).")
             if not positives:
                 positives.append(f"Good air work ({ha + la:.1f}% total air time)." if (ha + la) >= 20 else "Kept competing to the final whistle.")
+
+        if isinstance(review, dict):
+            weaknesses = [(100 - i, w) for i, w in enumerate(review.get("weaknesses") or [])]
+            positives = list(review.get("positives") or [])
 
     elif live_state and isinstance(live_state, dict):
         teams = live_state.get("teams") or {}

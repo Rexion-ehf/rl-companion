@@ -12,9 +12,9 @@ import math
 import os
 import subprocess
 import sys
+import rl_config
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import rl_config
 try:
     import rl_kiosk_data
 except Exception:
@@ -136,6 +136,297 @@ def _link_logged_match(stats_dir, match_guid, replay_dt, player_names, scores):
     return out
 
 
+# ---------------------------------------------------------------- team rotation (v1.4.0)
+# Roles are judged from per-frame car positions of the whole team, in team coordinates
+# (own goal at negative Y). "Depth" = Y toward the opponent goal.
+ROT_AHEAD_UU = 800.0          # teammate must be this much further up-field to count as "forward"
+ROT_DBL_BALL_UU = 900.0      # double commit: both cars this close to the ball ...
+ROT_DBL_SIDE_UU = 500.0      # ... and within this depth of each other (side by side)
+ROT_DBL_APART_UU = 1200.0    # ... and this close to each other
+ROT_MIN_EVENT_S = 0.4        # ignore blips shorter than this
+ROT_CUT_WINDOW_S = 1.5       # teammate touched this recently before my touch ...
+ROT_CUT_BEHIND_UU = 300.0    # ... and I was this much further back than that teammate = I cut in
+
+
+def _rot_pct(v, tot):
+    return round(100.0 * v / tot, 1) if tot > 0 else 0.0
+
+
+def compute_rotation(samples, my_name, my_team, touch_events=None):
+    """Deterministic team-rotation analysis for the local player.
+
+    samples: list of (frame_idx, dt, (ball_x, ball_y), [(name, team, x, y, vx, vy), ...])
+    touch_events: list of (frame_idx, time_s, player_name, team)
+
+    Metrics (seconds and % of active play with a teammate on the field):
+      cover          - me in my defensive third, last man, a teammate >= 800 UU further up-field (good rotation)
+      def_play       - me in my defensive third while the ball is in our defensive third (defending)
+      stacked_back   - me in my defensive third, ball not there, a teammate as deep as me or deeper
+      no_one_back    - whole team up-field while the ball is behind everyone in our half
+      double_commit  - me and a teammate both within 900 UU of the ball, side by side
+      ball_chase     - teammate already on the ball (<450 UU), I drive in on it (<1300 UU) and I am not last man
+      cut_rotation   - I touch the ball within 1.5 s after a teammate's touch while I was behind that teammate
+    1v1 / no teammate present: applicable=False, no team metrics.
+    """
+    out = {"applicable": False, "team_size": None, "active_s": 0.0}
+    if not samples or my_name is None or my_team not in (0, 1):
+        out["reason"] = "no data"
+        return out
+    sign = 1.0 if my_team == 0 else -1.0
+    keys = ("cover", "def_play", "stacked", "def_other", "no_one_back", "double_commit", "ball_chase")
+    acc = {k: 0.0 for k in keys}
+    acc.update({"team": 0.0, "def_third": 0.0, "last_man": 0.0, "first_man": 0.0})
+    max_team = 1
+    flags = []          # (frame_idx, dt, dict or None, is_last, is_first)
+    pos_at = {}         # frame_idx -> {name: (x, y)} for my team
+    for fi, dt, (bx, by), cars in samples:
+        me = None
+        mates = []
+        for nm, tm, x, y, vx, vy in cars:
+            if tm != my_team:
+                continue
+            c = {"name": nm, "x": x * sign, "y": y * sign, "vx": vx * sign, "vy": vy * sign}
+            if nm == my_name:
+                me = c
+            else:
+                mates.append(c)
+        if me is None or not mates:
+            flags.append((fi, dt, None, False, False))
+            continue
+        pos_at[fi] = {c["name"]: (c["x"], c["y"]) for c in [me] + mates}
+        max_team = max(max_team, 1 + len(mates))
+        nby = by * sign
+        nbx = bx * sign
+
+        def dist(c):
+            return math.hypot(c["x"] - nbx, c["y"] - nby)
+        team = [me] + mates
+        d_me = dist(me)
+        deepest = min(c["y"] for c in team)
+        is_last = me["y"] <= deepest + 150.0
+        is_first = d_me <= min(dist(c) for c in mates) + 1e-6
+        f = {k: False for k in keys}
+        in_def = me["y"] < -THIRD_Y
+        mate_forward = any(c["y"] >= me["y"] + ROT_AHEAD_UU for c in mates)
+        if in_def:
+            acc["def_third"] += dt
+            if is_last and mate_forward:
+                f["cover"] = True
+            elif nby < -THIRD_Y:
+                f["def_play"] = True
+            elif any(c["y"] <= me["y"] + 300.0 for c in mates):
+                f["stacked"] = True
+            else:
+                f["def_other"] = True
+        if nby < 0 and all(nby < c["y"] - 1000.0 for c in team) and all(c["y"] > -THIRD_Y for c in team):
+            f["no_one_back"] = True
+        for c in mates:
+            if d_me < ROT_DBL_BALL_UU and dist(c) < ROT_DBL_BALL_UU and abs(c["y"] - me["y"]) < ROT_DBL_SIDE_UU \
+                    and math.hypot(c["x"] - me["x"], c["y"] - me["y"]) < ROT_DBL_APART_UU:
+                f["double_commit"] = True
+                break
+        for c in mates:
+            if dist(c) < 450.0 and d_me < 1300.0 and d_me > dist(c) and not is_last:
+                tx, ty = nbx - me["x"], nby - me["y"]
+                if me["vx"] * tx + me["vy"] * ty > 0 and math.hypot(me["vx"], me["vy"]) > 600.0:
+                    f["ball_chase"] = True
+                    break
+        flags.append((fi, dt, f, is_last, is_first))
+
+    n = len(flags)
+    keep = [set() for _ in range(n)]
+    for key in keys:
+        i = 0
+        while i < n:
+            fi_ = flags[i][2]
+            if fi_ and fi_.get(key):
+                j = i
+                dur = 0.0
+                while j < n and flags[j][2] and flags[j][2].get(key):
+                    dur += flags[j][1]
+                    j += 1
+                if dur >= ROT_MIN_EVENT_S or key in ("cover", "def_play", "stacked", "def_other"):
+                    for k in range(i, j):
+                        keep[k].add(key)
+                i = j
+            else:
+                i += 1
+    for i, fl in enumerate(flags):
+        if fl[2] is None:
+            continue
+        dt = fl[1]
+        acc["team"] += dt
+        if fl[3]:
+            acc["last_man"] += dt
+        if fl[4]:
+            acc["first_man"] += dt
+        for key in keep[i]:
+            acc[key] += dt
+    if acc["team"] <= 0:
+        out["reason"] = "no teammate on field (1v1)"
+        out["team_size"] = 1
+        return out
+
+    # Cut rotation: my touch shortly after a teammate touch, while I was behind that teammate.
+    cuts = 0
+    my_touches = 0
+    mate_names = set()
+    for p in pos_at.values():
+        mate_names.update(p.keys())
+    mate_names.discard(my_name)
+    ev = sorted(touch_events or [], key=lambda e: e[0])
+    frame_keys = sorted(pos_at.keys())
+    import bisect
+    for i, (fi, t, nm, tm) in enumerate(ev):
+        if nm != my_name:
+            continue
+        my_touches += 1
+        for j in range(i - 1, -1, -1):
+            pf, pt, pn, ptm = ev[j]
+            if t - pt > ROT_CUT_WINDOW_S:
+                break
+            if pn == my_name or pn not in mate_names:
+                continue
+            k = bisect.bisect_right(frame_keys, fi) - 1
+            if k < 0:
+                break
+            pos = pos_at[frame_keys[k]]
+            if my_name in pos and pn in pos and pos[my_name][1] < pos[pn][1] - ROT_CUT_BEHIND_UU:
+                cuts += 1
+            break
+
+    tot = acc["team"]
+    out.update({
+        "applicable": True,
+        "team_size": max_team,
+        "active_s": round(tot, 1),
+        "pct_last_man": _rot_pct(acc["last_man"], tot),
+        "pct_first_man": _rot_pct(acc["first_man"], tot),
+        "def_third_s": round(acc["def_third"], 1),
+        "pct_def_third": _rot_pct(acc["def_third"], tot),
+        "cover_s": round(acc["cover"], 1),
+        "pct_cover": _rot_pct(acc["cover"], tot),
+        "pct_cover_of_def_third": _rot_pct(acc["cover"], acc["def_third"]),
+        "pct_def_play_of_def_third": _rot_pct(acc["def_play"], acc["def_third"]),
+        "stacked_back_s": round(acc["stacked"], 1),
+        "pct_stacked_back": _rot_pct(acc["stacked"], tot),
+        "pct_stacked_of_def_third": _rot_pct(acc["stacked"], acc["def_third"]),
+        "pct_def_other_of_def_third": _rot_pct(acc["def_other"], acc["def_third"]),
+        "no_one_back_s": round(acc["no_one_back"], 1),
+        "pct_no_one_back": _rot_pct(acc["no_one_back"], tot),
+        "double_commit_s": round(acc["double_commit"], 1),
+        "pct_double_commit": _rot_pct(acc["double_commit"], tot),
+        "ball_chase_s": round(acc["ball_chase"], 1),
+        "pct_ball_chase": _rot_pct(acc["ball_chase"], tot),
+        "cut_rotation": cuts,
+        "my_touches": my_touches,
+    })
+    justified = out["pct_cover_of_def_third"] + out["pct_def_play_of_def_third"]
+    out["pct_justified_of_def_third"] = round(min(100.0, justified), 1)
+    return out
+
+
+def build_rotation_review(analysis_like):
+    """Per-replay review: rotation-aware weaknesses and positives (deterministic)."""
+    pass
+
+
+def build_replay_review(analysis, air_avg_10=None):
+    """Deterministic per-replay review: weaknesses + positives, rotation-aware in team modes.
+
+    Team modes (2v2/3v3, teammate on the field): time in the defensive third is judged by
+    team roles. Defensive-third time spent as last man while a teammate is forward, or while
+    the ball itself is in our defensive third, is good rotation / defending and is never a
+    weakness. Only real rotation errors are flagged.
+    1v1: unchanged individual rules (no team-rotation logic).
+    """
+    weaknesses = []
+    positives = []
+    me = next((p for p in (analysis.get("players") or []) if p.get("is_me")), None)
+    if not me:
+        return {"weaknesses": [], "positives": [], "rotation_applied": False}
+    pos = me.get("positioning") or {}
+    air = me.get("air") or {}
+    spd = me.get("speed") or {}
+    bst = me.get("boost") or {}
+    ha = float(air.get("pct_high_air") or 0.0)
+    la = float(air.get("pct_low_air") or 0.0)
+    def3 = float(pos.get("pct_def_third") or 0.0)
+    off3 = float(pos.get("pct_off_third") or 0.0)
+    zero_b = float(bst.get("pct_zero") or 0.0)
+    shots = int(me.get("shots") or 0)
+    saves = int(me.get("saves") or 0)
+    goals = int(me.get("goals") or 0)
+    demos = int(me.get("demos") or 0)
+    super_p = float(spd.get("pct_supersonic") or 0.0)
+    ha_ref = float(air_avg_10) if air_avg_10 is not None else 4.5
+    rot = analysis.get("rotation") or {}
+    team_mode = bool(rot.get("applicable"))
+
+    if ha < max(2.5, ha_ref - 1.0):
+        weaknesses.append((100 - ha, f"Low high-air time ({ha:.1f}% vs {ha_ref:.1f}% avg) — challenge earlier in the air."))
+    if zero_b >= 18.0:
+        weaknesses.append((zero_b * 2, f"Ran out of boost too often ({zero_b:.0f}% at zero boost) — grab small pads."))
+    if shots <= 1:
+        weaknesses.append((55, f"Only {shots} shot{'s' if shots != 1 else ''} on target — look for more shots on net."))
+    if super_p < 5.0:
+        weaknesses.append((35, f"Slow rotation speed ({super_p:.1f}% supersonic)."))
+
+    if not team_mode:
+        if def3 >= 46.0:
+            weaknesses.append((def3, f"Too much time in defensive third ({def3:.0f}%) — push up after clears."))
+        if off3 < 18.0:
+            weaknesses.append((45, f"Low offensive pressure ({off3:.0f}% in attacking third)."))
+    else:
+        nob = float(rot.get("pct_no_one_back") or 0.0)
+        dbl = float(rot.get("pct_double_commit") or 0.0)
+        chase = float(rot.get("pct_ball_chase") or 0.0)
+        stacked = float(rot.get("pct_stacked_back") or 0.0)
+        cuts = int(rot.get("cut_rotation") or 0)
+        if nob >= 3.0:
+            weaknesses.append((60 + nob, f"Caught up-field with no teammate back ({nob:.1f}% of play) — keep one player behind the ball."))
+        if dbl >= 6.0:
+            weaknesses.append((55 + dbl, f"Double commits with a teammate ({dbl:.1f}% of play) — back off when a teammate is already challenging."))
+        if cuts >= 3:
+            weaknesses.append((58, f"Cut into a teammate's play {cuts} times — let the teammate ahead finish the challenge."))
+        if chase >= 1.8:
+            weaknesses.append((50 + chase, f"Chased the ball while a teammate was already on it ({chase:.1f}% of play)."))
+        if stacked >= 10.0:
+            weaknesses.append((48 + stacked, f"Stayed back while a teammate was already back ({stacked:.0f}% of play) — push up when your teammate covers."))
+        # Low offensive presence only counts when he was not holding the last-man role.
+        if off3 < 18.0 and float(rot.get("pct_last_man") or 0.0) < 45.0 and float(rot.get("pct_cover") or 0.0) < 15.0:
+            weaknesses.append((45, f"Low offensive pressure ({off3:.0f}% in attacking third)."))
+
+    if ha >= max(5.0, ha_ref + 0.8):
+        positives.append(f"Strong aerial presence: {ha:.1f}% high-air time!")
+    if goals >= 2:
+        positives.append(f"Clinical finishing with {goals} goals.")
+    if saves >= 2:
+        positives.append(f"Solid defense with {saves} saves.")
+    if demos >= 2:
+        positives.append(f"Physical play with {demos} demolitions.")
+    rot_positive = None
+    if team_mode:
+        cover_def = float(rot.get("pct_cover_of_def_third") or 0.0)
+        if def3 >= 40.0 and cover_def >= 35.0:
+            rot_positive = (f"Good rotation: covering as last man {cover_def:.0f}% of your defensive-third time while a teammate pushed up.")
+        elif float(rot.get("pct_justified_of_def_third") or 0.0) >= 75.0 and def3 >= 40.0:
+            rot_positive = "Good defensive positioning: most of your defensive-third time was as last man or defending the ball."
+        if rot_positive:
+            positives.insert(0, rot_positive)
+    elif def3 <= 36.0 and off3 >= 28.0:
+        positives.append(f"Great forward pressure ({off3:.0f}% attacking third).")
+    if not positives:
+        positives.append(f"Good air work ({ha + la:.1f}% total air time)." if (ha + la) >= 20 else "Kept competing to the final whistle.")
+
+    weaknesses.sort(key=lambda x: -x[0])
+    return {
+        "weaknesses": [w[1] for w in weaknesses],
+        "positives": positives,
+        "rotation_applied": team_mode,
+    }
+
+
 def analyze_replay(replay_path, stats_dir=None):
     """Run rrrocket on replay_path and return structured analysis dict."""
     proc = subprocess.run(
@@ -243,6 +534,7 @@ def analyze_replay(replay_path, stats_dir=None):
 
     prev_time = None
     last_goal_frame = -999
+    rot_samples = []
 
     for idx, fr in enumerate(frames):
         t = float(fr.get("time") or 0.0)
@@ -506,6 +798,23 @@ def analyze_replay(replay_path, stats_dir=None):
                 else:
                     heat_opp[hy][hx] += dt_ms
 
+        if dt > 0 and ball_has_been_hit and not in_goal_replay and ball_rb is not None:
+            cars_now = []
+            for cid, rb in car_rb.items():
+                pri_aid = car_to_pri.get(cid)
+                p = pri_info.get(pri_aid) if pri_aid is not None else None
+                if not p or not p.get("name"):
+                    continue
+                tm = p.get("team")
+                if tm is None and p["name"] in pstats_by_name:
+                    tm = pstats_by_name[p["name"]]["team"]
+                if tm in (0, 1):
+                    cars_now.append((p["name"], tm, rb["x"], rb["y"], rb["vx"], rb["vy"]))
+            uniq = {}
+            for c in cars_now:
+                uniq[(c[0], c[1])] = c   # one car per player (newest actor wins)
+            rot_samples.append((idx, dt, (ball_rb["x"], ball_rb["y"]), list(uniq.values())))
+
     # Build goals list with speed, position, clock, last touch & own-goal flag
     goals_out = []
     for g in header_goals:
@@ -649,6 +958,8 @@ def analyze_replay(replay_path, stats_dir=None):
     linked = _link_logged_match(stats_dir, match_guid, replay_dt, all_names, [team0_score, team1_score]) if stats_dir else None
 
     duration_s = round(float(frames[-1]["time"]), 1) if frames else 0.0
+    rotation = compute_rotation(rot_samples, my_name, my_team, touch_events)
+    review = build_replay_review({"players": players_out, "rotation": rotation})
 
     return {
         "version": 1,
@@ -672,6 +983,8 @@ def analyze_replay(replay_path, stats_dir=None):
         "linked_match": linked,
         "players": players_out,
         "goals": goals_out,
+        "rotation": rotation,
+        "review": review,
         "heatmaps": {
             "grid_x": HEAT_X,
             "grid_y": HEAT_Y,
