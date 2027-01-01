@@ -57,6 +57,32 @@ def synthesize_wav(text):
                 pass
 
 
+def _live_is_team_match(live_state, me):
+    """True for team matches (2v2/3v3/private with teammates), False for 1v1."""
+    try:
+        pl = int(live_state.get("playlist"))
+    except (TypeError, ValueError):
+        pl = None
+    team = me.get("team")
+    teammates = False
+    opponents = 0
+    for p in live_state.get("players") or []:
+        if p is me or not isinstance(p, dict):
+            continue
+        pt = p.get("team")
+        if team in (0, 1) and pt == team:
+            teammates = True
+        elif pt in (0, 1) and pt != team:
+            opponents += 1
+    if teammates:
+        return True
+    if pl in (1, 10):          # Casual Duel, Ranked Duel
+        return False
+    if pl in (2, 3, 4, 11, 12, 13):   # casual/ranked team playlists; teammate may have left
+        return True
+    return opponents > 1
+
+
 def build_end_callout(replay=None, live_state=None, air_avg_10=None):
     """Deterministic end-of-match call-out: 1-2 clearest weaknesses + 1 positive."""
     weaknesses = []
@@ -147,7 +173,10 @@ def build_end_callout(replay=None, live_state=None, air_avg_10=None):
             def3 = (live_air.get("positioning") or {}).get("pct_def_third")
             if ha is not None and ha < 4.0 and (live_air.get("touches") or 0) >= 5:
                 weaknesses.append((90, f"Low high-air touches ({ha:.1f}%) — go up earlier for aerials."))
-            if def3 is not None and def3 >= 48.0 and (live_air.get("touches") or 0) >= 5:
+            # Live touch data has no teammate positions, so defensive touches are only
+            # judged in 1v1. In team matches they may be deliberate last-man cover.
+            if (not _live_is_team_match(live_state, me) and def3 is not None and def3 >= 48.0
+                    and (live_air.get("touches") or 0) >= 5):
                 weaknesses.append((70, f"Spent {def3:.0f}% of touches in defensive third — push forward faster."))
             if shots <= 1:
                 weaknesses.append((60, f"Only {shots} shot{'s' if shots != 1 else ''} — take more chances on net."))

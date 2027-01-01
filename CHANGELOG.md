@@ -9,6 +9,11 @@ The project version lives in the [`VERSION`](VERSION) file. The deterministic pl
 analyzer keeps its own algorithm version (`rl_playstyle.VERSION`), which is independent
 of the project version.
 
+## [1.4.1] - 2027-01-01
+
+### Changed
+- The live end-of-match call-out no longer reports defensive-third touches as a weakness in team matches (2v2/3v3), because live data does not include teammate positions. The warning is kept for 1v1.
+
 ## [1.4.0] - 2027-01-01
 
 ### Changed
